@@ -1,3 +1,6 @@
+import { mkdir, writeFile } from 'node:fs/promises';
+import { join } from 'node:path';
+
 import { expect, type Locator, type Page, test } from '@playwright/test';
 
 const baseURL = process.env.MARS_BASE_URL ?? 'https://mars.secutils.dev';
@@ -593,6 +596,10 @@ test('a read-only GitHub document can be copied or disconnected without modifyin
     .filter({ has: page.getByRole('button', { name: 'Actions for notes', exact: true }) });
   await expect(root.locator('.tree-github-lock')).toBeVisible();
   await expect(root).toHaveAttribute('aria-description', /GitHub.*Read-only/);
+  await root.getByRole('button', { name: 'Actions for notes', exact: true }).click();
+  await expect(page.getByRole('menuitem', { name: 'Import files…', exact: true })).toHaveCount(0);
+  await expect(page.getByRole('menuitem', { name: 'Import a folder…', exact: true })).toHaveCount(0);
+  await page.keyboard.press('Escape');
   await page.getByRole('link', { name: 'Notes', exact: true }).click();
   const badge = page.locator('#documentAccess');
   await expect(badge).toBeVisible();
@@ -647,9 +654,9 @@ test('a read-only GitHub document can be copied or disconnected without modifyin
   expect(networkCalls).toBe(callsBeforeDisconnect);
 });
 
-test('a writable GitHub folder can add, duplicate, rename and delete files without changing the repository root', async ({
+test('a writable GitHub folder can import, add, rename and delete files without changing the repository root', async ({
   page,
-}) => {
+}, testInfo) => {
   test.setTimeout(60_000);
   const { createHash } = await import('node:crypto');
   const oid = (n: number) => n.toString(16).repeat(40);
@@ -729,12 +736,101 @@ test('a writable GitHub folder can add, duplicate, rename and delete files witho
   await timing.getByLabel('Send updates').selectOption('manual');
   await timing.getByRole('button', { name: 'Save' }).click();
   await syncDialog.getByRole('button', { name: 'Close', exact: true }).click();
-  await action('notes', 'New document');
+  const rename = page.locator('.tree-rename');
+  const saveName = async (name: string) => {
+    await rename.fill(name);
+    await rename.press('Enter');
+    await expect(page.getByRole('button', { name: `Actions for ${name}`, exact: true })).toBeVisible();
+  };
+  await action('notes', 'New folder');
+  await saveName('Drafts');
+  await expect(page.getByRole('button', { name: 'Pending Sync', exact: true })).toHaveCount(0);
+
+  // Restore the pending empty-folder rename that older MARS builds left in IndexedDB.
+  const treeId = (name: string) =>
+    page
+      .getByRole('treeitem')
+      .filter({ has: page.getByRole('button', { name: `Actions for ${name}`, exact: true }) })
+      .getAttribute('data-id');
+  await page.evaluate(
+    async ({ root, child }) => {
+      const request = indexedDB.open('mars');
+      const database = await new Promise<IDBDatabase>((resolve, reject) => {
+        request.onsuccess = () => resolve(request.result);
+        request.onerror = () => reject(request.error);
+      });
+      await new Promise<void>((resolve, reject) => {
+        const tx = database.transaction(['nodes', 'docs'], 'readwrite');
+        tx.oncomplete = () => resolve();
+        tx.onabort = () => reject(tx.error);
+        const nodes = tx.objectStore('nodes');
+        const id = crypto.randomUUID();
+        const folder = nodes.get(child);
+        folder.onsuccess = () => nodes.put({ ...folder.result, githubChange: { id, kind: 'rename' } });
+        const repo = nodes.get(root);
+        repo.onsuccess = () => nodes.put({ ...repo.result, githubReview: { pending: 1, blocked: 0 } });
+        tx.objectStore('docs').put(
+          [
+            {
+              id,
+              node: child,
+              kind: 'rename',
+              ids: [child],
+              name: 'New folder',
+              from: 'New folder',
+              to: 'Drafts',
+              folder: true,
+              files: [],
+            },
+          ],
+          `github-jobs:${root}`,
+        );
+      });
+      database.close();
+    },
+    { root: (await treeId('notes'))!, child: (await treeId('Drafts'))! },
+  );
+  await page.reload();
+  await expect(page.getByRole('button', { name: 'Pending Sync', exact: true })).toHaveCount(2);
+  await action('Drafts', 'New folder');
+  await saveName('Sections');
+  await action('Sections', 'New document');
   const create = page.getByRole('dialog', { name: 'New document' });
   await create.getByLabel('Document name').fill('Draft');
   await create.getByRole('button', { name: 'Create' }).click();
-  await expect(page.getByRole('link', { name: 'Draft', exact: true })).toBeVisible();
-  expect(remote.has('Draft.md')).toBe(false);
+  await action('Draft', 'Rename');
+  await saveName('Renamed draft');
+  await action('Sections', 'Rename');
+  await saveName('Chapters');
+
+  const confirmImport = page.getByRole('dialog', { name: 'Import for GitHub' });
+  const filePick = page.waitForEvent('filechooser');
+  await action('notes', 'Import files…');
+  const bomText = '\ufeff# From disk\r\n';
+  await (
+    await filePick
+  ).setFiles([
+    { name: 'From disk.MDX', mimeType: 'text/markdown', buffer: Buffer.from(bomText) },
+    { name: 'Notes.md', mimeType: 'text/markdown', buffer: Buffer.from('Must not replace upstream notes') },
+    { name: 'Skipped.html', mimeType: 'text/html', buffer: Buffer.from('<p>Unsupported</p>') },
+  ]);
+  await expect(confirmImport.getByText(/fake\/notes \(main\)/)).toBeVisible();
+  await confirmImport.getByRole('button', { name: 'Import', exact: true }).click();
+  await expect(page.getByText(/Imported 1 for GitHub Sync · skipped 2/)).toBeVisible();
+  await expect(page.getByRole('link', { name: 'From disk', exact: true })).toBeVisible();
+
+  const directory = testInfo.outputPath('Picked');
+  await mkdir(join(directory, 'nested'), { recursive: true });
+  await writeFile(join(directory, 'nested', 'Reference.TXT'), 'Folder import\n');
+  const folderPick = page.waitForEvent('filechooser');
+  await action('Chapters', 'Import a folder…');
+  await (await folderPick).setFiles(directory);
+  await confirmImport.getByRole('button', { name: 'Import', exact: true }).click();
+  await expect(page.getByRole('link', { name: 'Reference', exact: true })).toBeVisible();
+  await action('Drafts', 'Rename');
+  await saveName('Workshop');
+  await expect(page.getByRole('button', { name: 'Pending Sync', exact: true })).toHaveCount(0);
+  expect(requests).toHaveLength(0);
   await action('notes', 'Sync');
   await openSettings(page, syncDialog);
   await timing.getByLabel('Send updates').selectOption('never');
@@ -742,10 +838,10 @@ test('a writable GitHub folder can add, duplicate, rename and delete files witho
   await expect(syncDialog.getByText('Read-only', { exact: true })).toBeVisible();
   await syncDialog.getByRole('button', { name: 'Sync now' }).click();
   await expect(syncDialog).not.toBeVisible();
-  expect(remote.has('Draft.md')).toBe(false);
+  expect(requests).toHaveLength(0);
   await page.reload();
-  await expect(page.getByRole('link', { name: 'Draft', exact: true })).toBeVisible();
-  expect(remote.has('Draft.md')).toBe(false);
+  await expect(page.getByRole('link', { name: 'Renamed draft', exact: true })).toBeVisible();
+  expect(requests).toHaveLength(0);
   await action('notes', 'Sync');
   await openSettings(page, syncDialog);
   await expect(timing.getByLabel('Send updates')).toHaveValue('never');
@@ -754,14 +850,19 @@ test('a writable GitHub folder can add, duplicate, rename and delete files witho
   await expect(syncDialog.getByText('Read and write', { exact: true })).toBeVisible();
   await syncDialog.getByRole('button', { name: 'Close', exact: true }).click();
   await syncNow();
-  expect(remote.has('Draft.md')).toBe(true);
+  expect(requests[0].additions.map(({ path }) => path).sort()).toEqual([
+    'From disk.MDX',
+    'Workshop/Chapters/Picked/nested/Reference.TXT',
+    'Workshop/Chapters/Renamed draft.md',
+  ]);
+  expect(remote.get('From disk.MDX')).toBe(bomText);
+  expect(remote.get('Workshop/Chapters/Picked/nested/Reference.TXT')).toBe('Folder import\n');
   await action('Notes', 'Duplicate');
   await expect(page.getByRole('link', { name: 'Notes (copy)', exact: true })).toBeVisible();
   expect(remote.has('Notes (copy).md')).toBe(false);
   await syncNow();
   expect(remote.get('Notes (copy).md')).toBe('# Original notes\n');
   await action('Notes (copy)', 'Rename');
-  const rename = page.locator('.tree-rename');
   await rename.fill('Archive');
   let release!: () => void;
   gate = new Promise<void>((resolve) => {

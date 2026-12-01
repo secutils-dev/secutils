@@ -2,9 +2,10 @@
 import * as app from '../app.ts';
 import * as db from '../store/db.ts';
 import * as viewer from '../doc/viewer.js';
+import type { InputOperation } from '../io/input.ts';
 import { openThreads } from '../share/merge.ts';
 import { ancestors, descendants, newId, nextOrder, textBytes, type TreeNode } from '../tree/model.ts';
-import { writablePath } from './api.ts';
+import { MAX_FILE_BYTES, validPath, writablePath } from './api.ts';
 import { githubRoot } from './binding.ts';
 import { excludedJobPath, githubExclusion } from './exclusions.ts';
 import { knownGitHubPaths, scheduleGitHubSync, withGitHubJobLock } from './workspace.ts';
@@ -12,15 +13,17 @@ import type { StructuralJob } from './structure.ts';
 
 type FileAction =
     | { kind: 'create' | 'duplicate'; name: string; text: string; parent: string; originalPath?: string }
+    | { kind: 'folder'; name: string; parent: string }
     | { kind: 'rename'; name: string; id: string }
     | { kind: 'delete'; id: string };
 
 const excludedChange = () => new Error('This change touches an excluded path. Include it in Sync before continuing.');
 
-function pathSegment(value: string) {
-    const name = value.trim();
-    if (!name || /^[.]+$/.test(name) || name.toLowerCase() === '.git' || /[/\\\x00-\x1f\x7f]/.test(name))
-        throw new Error('Use a file or folder name without slashes or special path characters.');
+const validSegment = (name: string) =>
+    !!name.trim() && !/^[.]+$/.test(name) && name.toLowerCase() !== '.git' && !/[/\\\x00-\x1f\x7f]/.test(name);
+
+function pathSegment(name: string) {
+    if (!validSegment(name)) throw new Error('Use a file or folder name without slashes or special path characters.');
     return name;
 }
 
@@ -34,126 +37,156 @@ const folderPath = (nodes: TreeNode[], folder: TreeNode, root: string) =>
               .join('/');
 const extension = (path: string) => path.match(/\.(?:md|markdown|mdx|txt)$/i)?.[0] ?? '.md';
 
-/** Save local rename/delete intents without waiting for a network request. */
-export async function queueGitHubStructure(root: string, action: Extract<FileAction, { id: string }>) {
-    await viewer.flush();
-    const binding = app.node(action.id)?.githubFile;
-    if (binding?.root === root && !binding.sha) {
-        // A file that has never been sent can move or disappear without changing the branch.
-        const handled = await withGitHubJobLock(root, () =>
-            app.serializePersistence(async () => {
-                const current = (await db.readGitHubWorkingCopies([action.id])).get(action.id);
-                const file = current?.node.githubFile;
-                const repo = await db.getNode(root);
-                if (!current || file?.root !== root || file.sha || current.conflict || !repo?.github?.write)
-                    return false;
-                const wasOpen = app.state.currentId === action.id;
-                if (action.kind === 'delete') {
-                    await db.putNodes(
-                        [],
-                        {},
-                        { expected: [current], expectedGitHubRoot: root, removeGitHubNodes: [action.id] },
-                    );
-                } else {
-                    const name = pathSegment(action.name);
-                    if (name === current.node.name) return true;
-                    const path = [...file.path.split('/').slice(0, -1), name + extension(file.path)].join('/');
-                    if (githubExclusion(repo.githubExcludes)(path)) throw excludedChange();
-                    if ((await knownGitHubPaths(root)).includes(path))
-                        throw new Error(`That GitHub path is already in use: ${path}`);
-                    await db.putNodes(
-                        [{ ...current.node, name, githubFile: { ...file, path } }],
-                        {},
-                        { expected: [current], expectedGitHubRoot: root },
-                    );
-                }
-                await app.load();
-                if (wasOpen && action.kind === 'delete') app.closeDoc();
-                else if (action.kind === 'rename' && app.state.currentId === action.id)
-                    viewer.renameDocument(action.name.trim());
-                return true;
-            }),
-        );
-        if (handled) {
-            scheduleGitHubSync(root);
-            return;
+// Old versions queued remote jobs even when there were no tracked files to rename. Keep the
+// optimistic names, rebind the unsent files, and release the rows without contacting GitHub.
+function settleLocalRenames(jobs: StructuralJob[], nodes: TreeNode[]) {
+    const changed: TreeNode[] = [];
+    for (const job of [...jobs]) {
+        if (
+            job.kind !== 'rename' ||
+            !job.folder ||
+            (job.blocked && job.blocked.reason !== 'source') ||
+            job.files.some((file) => file.sha || file.attemptedSha)
+        )
+            continue;
+        const items = nodes.filter((node) => node.githubChange?.id === job.id);
+        if (items.some((node) => node.githubFile?.sha)) continue;
+        for (const item of items) {
+            const file = job.files.find((file) => file.id === item.id);
+            if (item.githubFile && file?.to) item.githubFile = { ...item.githubFile, path: file.to };
+            delete item.githubChange;
+            changed.push(item);
         }
+        jobs.splice(jobs.indexOf(job), 1);
     }
-    await app.serializePersistence(async () => {
-        const open = app.state.currentId;
-        await db.updateGitHubJobs(root, (jobs, nodes) => {
-            const selected = nodes.find((n) => n.id === action.id);
-            const repo = githubRoot(nodes, selected);
-            if (!selected || selected.id === root || repo?.id !== root || !repo.github?.write)
-                throw new Error('This item is no longer writable on GitHub.');
-            const items = [selected, ...descendants(nodes, selected.id)];
-            const ids = items.map((n) => n.id);
-            if (items.some((n) => n.githubChange) || ancestors(nodes, selected.id).some((n) => n.githubChange))
-                throw new Error('Finish the pending GitHub change before changing this item again.');
-            if (items.length > 100) throw new Error('This folder has too many items to change at once.');
-            const folder = selected.kind === 'folder';
-            const from = folder ? folderPath(nodes, selected, root) : selected.githubFile?.path;
-            if (!from) throw new Error('This file is not synced with GitHub.');
-            const name = action.kind === 'rename' ? pathSegment(action.name) : selected.name;
-            if (action.kind === 'rename' && name === selected.name) return { value: undefined, changed: [] };
-            if (
-                action.kind === 'rename' &&
-                nodes.some(
-                    (n) =>
-                        n.id !== selected.id &&
-                        n.parentId === selected.parentId &&
-                        n.name === name &&
-                        n.githubChange?.kind !== 'delete',
-                )
+    return changed;
+}
+
+async function editWorkingTree<T>(
+    root: string,
+    edit: (
+        jobs: StructuralJob[],
+        nodes: TreeNode[],
+        repo: TreeNode,
+        paths: Set<string>,
+    ) => ReturnType<Parameters<typeof db.updateGitHubJobs<T>>[1]>,
+) {
+    await viewer.flush();
+    return withGitHubJobLock(root, () =>
+        app.serializePersistence(async () => {
+            const known = await knownGitHubPaths(root, []);
+            const result = await db.updateGitHubJobs(root, (jobs, nodes) => {
+                const repo = nodes.find((node) => node.id === root)!;
+                if (!repo.github?.write) throw new Error('This folder is no longer writable on GitHub.');
+                const settled = settleLocalRenames(jobs, nodes);
+                const paths = new Set([
+                    ...known,
+                    ...nodes.flatMap((node) => (node.githubFile?.root === root ? [node.githubFile.path] : [])),
+                ]);
+                for (const job of jobs) for (const file of job.files) if (file.to) paths.add(file.to);
+                const result = edit(jobs, nodes, repo, paths);
+                result.changed.push(...settled);
+                return result;
+            });
+            await app.load();
+            return result;
+        }),
+    );
+}
+
+/** Saves a rename or delete in the working tree. Only tracked files need a structural GitHub job. */
+async function queueGitHubStructure(root: string, action: Extract<FileAction, { id: string }>) {
+    let open: string | null = null;
+    const pending = await editWorkingTree(root, (jobs, nodes, repo, paths) => {
+        open = app.state.currentId;
+        const selected = nodes.find((n) => n.id === action.id);
+        if (!selected || selected.id === root || githubRoot(nodes, selected)?.id !== root)
+            throw new Error('This item is no longer writable on GitHub.');
+        const items = [selected, ...descendants(nodes, selected.id)];
+        const ids = items.map((n) => n.id);
+        if (items.some((n) => n.githubChange) || ancestors(nodes, selected.id).some((n) => n.githubChange))
+            throw new Error('Finish the pending GitHub change before changing this item again.');
+        const folder = selected.kind === 'folder';
+        const from = folder ? folderPath(nodes, selected, root) : selected.githubFile?.path;
+        if (!from) throw new Error('This file is not synced with GitHub.');
+        const name = action.kind === 'rename' ? pathSegment(action.name.trim()) : selected.name;
+        if (action.kind === 'rename' && name === selected.name) return { value: false, changed: [] };
+        if (
+            action.kind === 'rename' &&
+            nodes.some(
+                (n) =>
+                    n.id !== selected.id &&
+                    n.parentId === selected.parentId &&
+                    n.name === name &&
+                    n.githubChange?.kind !== 'delete',
             )
-                throw new Error('That name already exists in this folder.');
-            const to =
-                action.kind === 'rename'
-                    ? join(from.split('/').slice(0, -1).join('/'), name + (folder ? '' : extension(from)))
-                    : undefined;
-            const files = items
-                .filter((n) => n.kind === 'doc')
-                .map((n) => {
-                    const file = n.githubFile;
-                    if (
-                        !file ||
-                        file.root !== root ||
-                        !writablePath(file.path) ||
-                        file.conflict ||
-                        (folder && !file.path.startsWith(`${from}/`))
-                    )
-                        throw new Error('Resolve conflicts and unsupported files before changing this item.');
-                    return {
-                        id: n.id,
-                        from: file.path,
-                        sha: file.sha,
-                        ...(to ? { to: folder ? `${to}${file.path.slice(from.length)}` : to } : {}),
-                    };
-                });
-            const id = newId(),
-                job: StructuralJob = {
-                    id,
-                    node: selected.id,
-                    kind: action.kind,
-                    name: selected.name,
-                    ids,
-                    from,
-                    to,
-                    folder,
-                    files,
+        )
+            throw new Error('That name already exists in this folder.');
+        const to =
+            action.kind === 'rename'
+                ? join(from.split('/').slice(0, -1).join('/'), name + (folder ? '' : extension(from)))
+                : undefined;
+        const files = items
+            .filter((n) => n.kind === 'doc')
+            .map((n) => {
+                const file = n.githubFile;
+                if (
+                    !file ||
+                    file.root !== root ||
+                    !writablePath(file.path) ||
+                    file.conflict ||
+                    (folder && !file.path.startsWith(`${from}/`))
+                )
+                    throw new Error('Resolve conflicts and unsupported files before changing this item.');
+                return {
+                    id: n.id,
+                    from: file.path,
+                    sha: file.sha,
+                    ...(to ? { to: folder ? `${to}${file.path.slice(from.length)}` : to } : {}),
                 };
-            if (excludedJobPath(job, githubExclusion(repo.githubExcludes))) throw excludedChange();
-            jobs.push(job);
+            });
+        const id = newId(),
+            job: StructuralJob = {
+                id,
+                node: selected.id,
+                kind: action.kind,
+                name: selected.name,
+                ids,
+                from,
+                to,
+                folder,
+                files,
+            };
+        if (excludedJobPath(job, githubExclusion(repo.githubExcludes))) throw excludedChange();
+        const localPaths = new Set(files.map((file) => file.from));
+        if (
+            files.every((file) => !file.sha) &&
+            (!folder || ![...paths].some((path) => path.startsWith(`${from}/`) && !localPaths.has(path)))
+        ) {
+            if (!to) return { value: files.length > 0, changed: [], remove: ids };
+            if ([...paths].some((path) => path === to || path.startsWith(`${to}/`) || to.startsWith(`${path}/`)))
+                throw new Error(`That GitHub path is already in use: ${to}`);
+            if (!validPath(to) || files.some((file) => !validPath(file.to)))
+                throw new Error('The new GitHub path is too long. Use a shorter name.');
             selected.name = name;
-            for (const item of items) item.githubChange = { id, kind: job.kind };
-            return { value: undefined, changed: items };
-        });
-        await app.load();
-        if (open && !app.node(open)) app.closeDoc();
-        else if (open === action.id && action.kind === 'rename' && app.node(open))
-            viewer.renameDocument(app.node(open)!.name);
+            const byId = new Map(files.map((file) => [file.id, file]));
+            for (const item of items) {
+                const file = byId.get(item.id);
+                if (item.githubFile && file?.to) item.githubFile = { ...item.githubFile, path: file.to };
+            }
+            return { value: files.length > 0, changed: items };
+        }
+        if (files.some((file) => !file.sha)) throw new Error('Sync the new files before changing this folder.');
+        if (items.length > 100) throw new Error('This folder has too many items to change at once.');
+        jobs.push(job);
+        selected.name = name;
+        for (const item of items) item.githubChange = { id, kind: job.kind };
+        return { value: true, changed: items };
     });
-    scheduleGitHubSync(root);
+    if (open && app.state.currentId === null && !app.node(open)) app.closeDoc();
+    else if (app.state.currentId === action.id && action.kind === 'rename')
+        viewer.renameDocument(app.node(action.id)!.name);
+    if (pending) scheduleGitHubSync(root);
 }
 
 /** Explicit changes to newer upstream paths require review. Cancel restores the original local item. */
@@ -243,7 +276,7 @@ export async function reviseGitHubStructure(
                 } else {
                     if (resolution.kind === 'rename') {
                         if (job.kind !== 'rename') throw new Error('This item is not waiting to be renamed.');
-                        const name = pathSegment(resolution.name);
+                        const name = pathSegment(resolution.name.trim());
                         if (
                             nodes.some(
                                 (n) =>
@@ -288,45 +321,132 @@ export async function reviseGitHubStructure(
     scheduleGitHubSync(root);
 }
 
-/** Save a file addition in the working copy. A scheduled or manual send publishes it. */
+function writableFolder(nodes: TreeNode[], parent: string, root: string) {
+    const folder = nodes.find((node) => node.id === parent && node.kind === 'folder');
+    if (!folder || githubRoot(nodes, folder)?.id !== root)
+        throw new Error('This folder is no longer writable on GitHub.');
+    if ([folder, ...ancestors(nodes, parent)].some((node) => node.githubChange))
+        throw new Error('Finish the pending GitHub change before adding to this folder.');
+    return folder;
+}
+
+function workingNode(kind: TreeNode['kind'], name: string, parentId: string, order: number): TreeNode {
+    const now = Date.now();
+    return { kind, id: newId(), name, parentId, order, createdAt: now, updatedAt: now };
+}
+
+function workingFile(node: TreeNode, root: string, path: string, text: string): TreeNode {
+    return {
+        ...node,
+        originId: node.id,
+        threads: openThreads(text),
+        size: textBytes(text),
+        // Only a verified upstream acknowledgement sets the baseline.
+        githubFile: { root, path, sha: '' },
+    };
+}
+
+/** Saves a GitHub file or folder change locally. A scheduled or manual send publishes files. */
 export async function changeGitHubFiles(root: string, action: FileAction) {
     if ('id' in action) return queueGitHubStructure(root, action);
-    await viewer.flush();
-    const id = await withGitHubJobLock(root, () =>
-        app.serializePersistence(async () => {
-            const nodes = await db.allNodes();
-            const selected = nodes.find((n) => n.id === action.parent);
-            const repo = githubRoot(nodes, selected);
-            if (!selected || selected.githubChange || repo?.id !== root || !repo.github?.write)
-                throw new Error('This item is no longer writable on GitHub.');
-            if (selected.kind !== 'folder') throw new Error('Choose a GitHub folder.');
-            const prefix = folderPath(nodes, selected, root),
-                name = pathSegment(action.name),
-                path = join(prefix, name + extension(action.originalPath ?? ''));
-            if (githubExclusion(repo.githubExcludes)(path)) throw excludedChange();
-            if ((await knownGitHubPaths(root)).includes(path))
-                throw new Error(`That GitHub path is already in use: ${path}`);
-            const id = newId(),
-                now = Date.now();
-            const node: TreeNode = {
-                id,
-                originId: id,
-                name,
-                kind: 'doc',
-                parentId: selected.id,
-                order: nextOrder(nodes, selected.id),
-                createdAt: now,
-                updatedAt: now,
-                threads: openThreads(action.text),
-                size: textBytes(action.text),
-                // An empty SHA is a local addition. Only a verified upstream acknowledgement sets its baseline.
-                githubFile: { root, path, sha: '' },
-            };
-            await db.putNodes([node], { [id]: action.text }, { expectedGitHubRoot: root, allowGitHubInserts: true });
-            await app.load();
-            return id;
-        }),
-    );
-    scheduleGitHubSync(root);
+    const id = await editWorkingTree(root, (_jobs, nodes, repo, paths) => {
+        const selected = writableFolder(nodes, action.parent, root);
+        const folder = action.kind === 'folder';
+        const name = pathSegment(action.name.trim());
+        const path = join(
+            folderPath(nodes, selected, root),
+            folder ? name : name + extension(action.originalPath ?? ''),
+        );
+        if (!validPath(path)) throw new Error('The GitHub path is too long. Use a shorter name.');
+        if (githubExclusion(repo.githubExcludes)(folder ? `${path}/` : path)) throw excludedChange();
+        if ([...paths].some((other) => other === path || other.startsWith(`${path}/`) || path.startsWith(`${other}/`)))
+            throw new Error(`That GitHub path is already in use: ${path}`);
+        const node = workingNode(folder ? 'folder' : 'doc', name, selected.id, nextOrder(nodes, selected.id));
+        if (folder) {
+            selected.open = true;
+            return { value: node.id, changed: [selected, { ...node, open: true }] };
+        }
+        return {
+            value: node.id,
+            changed: [workingFile(node, root, path, action.text)],
+            texts: { [node.id]: action.text },
+        };
+    });
+    if (action.kind !== 'folder') scheduleGitHubSync(root);
     return id;
+}
+
+/** Adds supported text files atomically, preserving relative paths and leaving existing paths alone. */
+export async function importGitHubFiles(
+    root: string,
+    parent: string,
+    files: { sourcePath: string[]; name: string; text: string }[],
+    input: InputOperation,
+) {
+    const ids = await editWorkingTree(root, (jobs, nodes, repo, paths) => {
+        input.check();
+        const target = writableFolder(nodes, parent, root);
+        const base = folderPath(nodes, target, root);
+        const excludes = githubExclusion(repo.githubExcludes);
+        const folders = new Map(nodes.filter((n) => n.kind === 'folder').map((n) => [`${n.parentId}/${n.name}`, n]));
+        const nextOrders = new Map<string | null, number>();
+        for (const n of nodes) nextOrders.set(n.parentId, Math.max(nextOrders.get(n.parentId) ?? 0, n.order + 1));
+        const orderFor = (id: string) => {
+            const order = nextOrders.get(id) ?? 0;
+            nextOrders.set(id, order + 1);
+            return order;
+        };
+        const directories = new Set<string>();
+        const reserve = (path: string) => {
+            paths.add(path);
+            for (let end = path.lastIndexOf('/'); end > 0; end = path.lastIndexOf('/', end - 1))
+                directories.add(path.slice(0, end));
+        };
+        for (const path of paths) reserve(path);
+        const changed = new Map<string, TreeNode>();
+        const texts: Record<string, string> = {};
+        const ids: string[] = [];
+        for (const { sourcePath, name, text } of files) {
+            const path = join(base, sourcePath.join('/'));
+            if (
+                !sourcePath.every(validSegment) ||
+                !validPath(path) ||
+                !writablePath(path) ||
+                excludes(path) ||
+                paths.has(path) ||
+                directories.has(path) ||
+                text.includes('\0') ||
+                textBytes(text) > MAX_FILE_BYTES ||
+                jobs.some(
+                    (job) => job.folder && [job.from, job.to].some((prefix) => prefix && path.startsWith(`${prefix}/`)),
+                )
+            )
+                continue;
+            const segments = sourcePath.slice(0, -1);
+            const parents = segments.map((_, i) => join(base, segments.slice(0, i + 1).join('/')));
+            if (parents.some((path) => paths.has(path) || excludes(`${path}/`))) continue;
+            let folder = target;
+            for (const segment of segments) {
+                const key = `${folder.id}/${segment}`;
+                const child = folders.get(key) ?? {
+                    ...workingNode('folder', segment, folder.id, orderFor(folder.id)),
+                    open: true,
+                };
+                folders.set(key, child);
+                folder.open = true;
+                changed.set(folder.id, folder);
+                folder = child;
+            }
+            folder.open = true;
+            changed.set(folder.id, folder);
+            const node = workingFile(workingNode('doc', name, folder.id, orderFor(folder.id)), root, path, text);
+            changed.set(node.id, node);
+            texts[node.id] = text;
+            ids.push(node.id);
+            reserve(path);
+        }
+        return { value: ids, changed: [...changed.values()], texts };
+    });
+    if (ids?.length) scheduleGitHubSync(root);
+    return ids ?? [];
 }

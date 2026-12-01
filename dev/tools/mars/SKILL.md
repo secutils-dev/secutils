@@ -28,6 +28,9 @@ If the user needs private access or wants MARS to commit edits, ask them to ente
 Choose a test branch. GitHub documents support Full and Short snapshot links, but not Live links. Short snapshots use Secutils.
 Select a **GitHub credential** in **Import from GitHub** or **Sync → Sync settings**. Use **Manage credentials** next to the dropdown to add, replace, or remove tokens. Removing a credential pauses Sync and keeps local edits. New imports set **Send updates** to **Never**. **Never** keeps the folder read-only even when the user selects **Sync now**.
 Use **Exclude from Sync** in a file or folder menu to hide its GitHub path on this device. Use **Sync → Sync settings → Manage exclusions** on the repository folder to edit or remove `.gitignore` rules. Exclusions keep cached edits and do not modify GitHub.
+For a writable GitHub folder, use **Import files…** or **Import a folder…** in its folder menu.
+These actions add Markdown and text files at new paths. MARS keeps the folder structure and skips existing paths.
+MARS saves additions in the working copy. You can rename them before **Send updates** or **Sync now** sends them to GitHub.
 
 Pick the section for the task:
 

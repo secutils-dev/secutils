@@ -519,6 +519,7 @@ export async function updateGitHubJobs<T>(
     ) => {
         value: T;
         changed: TreeNode[];
+        texts?: Record<string, string>;
         remove?: string[];
         bases?: Record<string, string>;
         clearIndex?: boolean;
@@ -534,10 +535,8 @@ export async function updateGitHubJobs<T>(
         const folder = rows.find((row) => row.id === root);
         if (!folder?.github) throw new Error('This folder is no longer synced with GitHub.');
         const jobs = (await req<StructuralJob[] | undefined>(docs.get(sideKey('github-jobs', root)))) ?? [];
-        const { value, changed, remove, bases, clearIndex, dropDuplicateGitHubNodes, pruneGitHubFolders } = apply(
-            jobs,
-            rows,
-        );
+        const { value, changed, texts, remove, bases, clearIndex, dropDuplicateGitHubNodes, pruneGitHubFolders } =
+            apply(jobs, rows);
         const deleted = new Set(remove);
         for (const id of dropDuplicateGitHubNodes ?? []) {
             const node = rows.find((row) => row.id === id);
@@ -566,6 +565,7 @@ export async function updateGitHubJobs<T>(
         if (jobs.length) docs.put(jobs, sideKey('github-jobs', root));
         else docs.delete(sideKey('github-jobs', root));
         for (const node of changed) nodes.put(node);
+        for (const [id, text] of Object.entries(texts ?? {})) docs.put(text, id);
         for (const id of deleted) {
             nodes.delete(id);
             docs.delete(id);

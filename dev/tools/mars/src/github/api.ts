@@ -1,7 +1,8 @@
 // Browser-only access to GitHub. Tokens stay in this client and never follow redirects.
 const ORIGIN = 'https://api.github.com';
 const RAW_ORIGIN = 'https://raw.githubusercontent.com';
-const MAX_FILE_BYTES = 2 * 1024 * 1024;
+/** Maximum size in bytes of a text file read from or written to GitHub. */
+export const MAX_FILE_BYTES = 2 * 1024 * 1024;
 const MAX_BATCH_BYTES = 4 * 1024 * 1024;
 const REQUEST_TIMEOUT_MS = 30_000;
 const MAX_BLOB_QUERY_BYTES = 1024 * 1024;
@@ -66,6 +67,20 @@ export function githubSource(repository: string, branch: string): GitHubSource {
 /** True for text formats that MARS can write back without HTML conversion. */
 export const writablePath = (path: string) => /\.(?:md|markdown|mdx|txt)$/i.test(path);
 
+const githubText = new TextDecoder('utf-8', { fatal: true, ignoreBOM: true });
+const supportedText = (text: string) =>
+    !text.includes('\0') && !/^version https:\/\/git-lfs\.github\.com\/spec\/v1\r?\n/.test(text);
+
+/** Decodes UTF-8 bytes exactly, or returns null for an unsupported GitHub text file. */
+export function decodeGitHubText(bytes: Uint8Array) {
+    try {
+        const text = githubText.decode(bytes);
+        return supportedText(text) ? text : null;
+    } catch {
+        return null;
+    }
+}
+
 /** The Git blob identifier for these exact bytes; SHA-1 is Git's format, not an authorization check. */
 export async function gitBlobOid(text: string) {
     const encoder = new TextEncoder(),
@@ -77,7 +92,8 @@ export async function gitBlobOid(text: string) {
     const digest = await crypto.subtle.digest('SHA-1', git);
     return Array.from(new Uint8Array(digest), (value) => value.toString(16).padStart(2, '0')).join('');
 }
-const validPath = (path: unknown): path is string =>
+/** True for a repository-relative path within the supported length and character limits. */
+export const validPath = (path: unknown): path is string =>
     typeof path === 'string' &&
     path.length <= 4096 &&
     !/[\\\x00-\x1f\x7f]/.test(path) &&
@@ -299,11 +315,7 @@ export class GitHubApi {
                     (await gitBlobOid(entry.text)) !== file.sha
                 )
                     return;
-                if (
-                    !entry.text.includes('\0') &&
-                    !/^version https:\/\/git-lfs\.github\.com\/spec\/v1\r?\n/.test(entry.text)
-                )
-                    result.set(file.sha, entry.text);
+                if (supportedText(entry.text)) result.set(file.sha, entry.text);
             }),
         );
         return result;
@@ -357,15 +369,7 @@ export class GitHubApi {
                 return null;
             }
         }
-        let result: string;
-        try {
-            result = new TextDecoder('utf-8', { fatal: true, ignoreBOM: true }).decode(bytes);
-        } catch {
-            return null;
-        }
-        return result.includes('\0') || /^version https:\/\/git-lfs\.github\.com\/spec\/v1\r?\n/.test(result)
-            ? null
-            : result;
+        return decodeGitHubText(bytes);
     }
 
     /** Publish text changes together; GitHub atomically checks the expected branch head. */

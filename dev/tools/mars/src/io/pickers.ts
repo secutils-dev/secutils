@@ -5,12 +5,12 @@ import { $ } from '../ui/ui.ts';
 import { importFiles } from './io.ts';
 
 const PICKERS = { files: 'importInput', folder: 'importFolderInput' } as const;
-const destinations = new WeakMap<HTMLInputElement, string | null>();
+const destinations = new WeakMap<HTMLInputElement, { parentId: string | null; github?: string }>();
 
-/** Opens a native import picker synchronously and keeps `parentId` until selection or cancellation. */
-export function pickImport(kind: keyof typeof PICKERS, parentId: string | null) {
+/** Opens a native import picker synchronously and captures the destination, including any GitHub attachment. */
+export function pickImport(kind: keyof typeof PICKERS, parentId: string | null, github?: string) {
     const input = $<HTMLInputElement>(PICKERS[kind]);
-    destinations.set(input, parentId);
+    destinations.set(input, { parentId, github });
     input.click();
 }
 
@@ -21,10 +21,10 @@ export function installImportPickers() {
         input.addEventListener('cancel', () => destinations.delete(input));
         input.addEventListener('change', () => {
             const files = [...(input.files ?? [])];
-            const parentId = destinations.has(input) ? destinations.get(input)! : app.state.folderId;
+            const { parentId, github } = destinations.get(input) ?? { parentId: app.state.folderId };
             destinations.delete(input);
             input.value = '';
-            if (files.length) void importFiles(files, parentId);
+            if (files.length) void importFiles(files, parentId, undefined, github);
         });
     }
 }

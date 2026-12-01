@@ -11,13 +11,16 @@ import * as search from '../search/embed.ts';
 import { descendants, exportPaths } from '../tree/model.ts';
 import { download, fileSafe, esc, modal } from '../ui/ui.ts';
 import { captureExportSnapshot, flush, toast } from '../doc/viewer.js';
-import { readFileSource } from './source.ts';
+import { readFileSource, stripSourceExtension } from './source.ts';
 import { incomingFolder } from './destination.ts';
 import { beginInput, type InputOperation } from './input.ts';
 import { receiveFile } from '../share/share.ts';
 import * as sync from '../sync/index.ts';
 import { SyncDialog } from '../sync/dialog.ts';
 import * as db from '../store/db.ts';
+import { decodeGitHubText, MAX_FILE_BYTES, writablePath } from '../github/api.ts';
+import { githubRoot } from '../github/binding.ts';
+import { importGitHubFiles } from '../github/files.ts';
 import {
     chooseDestination,
     importKey,
@@ -242,6 +245,65 @@ async function expand(file: File, relPath: string): Promise<Incoming[]> {
     return [{ path: folders, name: source.name, text: source.text, sourcePath: segments }];
 }
 
+async function importGitHubSelection(files: File[], parent: string, root: string, input: InputOperation) {
+    const repo = githubRoot(app.state.nodes, app.node(parent));
+    if (repo?.id !== root || !repo.github?.write)
+        throw new Error('The destination folder is no longer writable on GitHub.');
+    const sources: Pick<Incoming, 'sourcePath' | 'name' | 'text'>[] = [];
+    let skipped = 0;
+    const add = (path: string, bytes: Uint8Array) => {
+        const sourcePath = path.split('/');
+        const filename = sourcePath.at(-1)!;
+        const text = decodeGitHubText(bytes);
+        if (text === null) skipped++;
+        else sources.push({ sourcePath, name: stripSourceExtension(filename) || filename, text });
+    };
+    for (const file of files) {
+        if (/\.zip$/i.test(file.name)) {
+            const entries = unzipSync(new Uint8Array(await file.arrayBuffer()), {
+                filter: (entry) => {
+                    if (entry.name.endsWith('/')) return false;
+                    if (
+                        writablePath(entry.name) &&
+                        entry.originalSize <= MAX_FILE_BYTES &&
+                        !/(^|\/)(__MACOSX|\.)/.test(entry.name)
+                    )
+                        return true;
+                    skipped++;
+                    return false;
+                },
+            });
+            input.check();
+            for (const [path, bytes] of Object.entries(entries)) add(path, bytes);
+        } else if (writablePath(file.name) && file.size <= MAX_FILE_BYTES) {
+            const bytes = new Uint8Array(await file.arrayBuffer());
+            input.check();
+            add(file.webkitRelativePath || file.name, bytes);
+        } else skipped++;
+    }
+    if (!sources.length) {
+        toast('No supported GitHub files to import. Choose UTF-8 Markdown or text files up to 2 MiB.');
+        return;
+    }
+    const answer = await modal({
+        title: 'Import for GitHub',
+        body: `Add ${sources.length} file${sources.length === 1 ? '' : 's'} to the working copy of ${repo.github.repository} (${repo.github.branch})? GitHub Sync sends new files according to your folder settings. Existing paths are skipped.`,
+        buttons: [
+            { label: 'Cancel', value: '' },
+            { label: 'Import', value: 'import', primary: true },
+        ],
+        signal: input.signal,
+    });
+    input.check();
+    if (!answer.value) return;
+    const ids = await importGitHubFiles(root, parent, sources, input);
+    input.check();
+    skipped += sources.length - ids.length;
+    toast(
+        `Imported ${ids.length} for GitHub Sync${skipped ? ` · skipped ${skipped} existing, excluded, or unsupported files` : ''}`,
+    );
+}
+
 // Creates the folders and the documents of an import below `parentId`. The documents do not
 // open, except a single one. Each document keeps its text as the `opened` source.
 async function importIncoming(items: Incoming[], parentId: string | null, skipped: number, input: InputOperation) {
@@ -371,9 +433,11 @@ export async function importFiles(
     files: File[],
     parentId: string | null = app.state.folderId,
     input: InputOperation = beginInput(),
+    github?: string,
 ) {
     input.check();
-    const run = () => runImport(files, parentId, input);
+    const run = () =>
+        github && parentId ? importGitHubSelection(files, parentId, github, input) : runImport(files, parentId, input);
     try {
         // Serialize library imports across tabs, then plan against the latest committed tree.
         if (navigator.locks) await navigator.locks.request('mars.import', { signal: input.signal }, run);

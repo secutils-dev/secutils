@@ -112,6 +112,13 @@ For a read-only document, **Make a copy** opens an editable, independent documen
 To keep the whole folder but stop GitHub Sync, choose **Sync → Disconnect this device**. The folder, documents, and local edits stay in place. The repository and other devices are unchanged.
 The top-level folder label does not change repository paths. A small lock identifies a read-only GitHub folder, and **Sync** shows its access mode.
 With write access, you can add and duplicate text documents, or rename and delete supported files and folders. Rename and delete update the library first. MARS keeps a pending deletion recoverable until GitHub confirms it. If a name is taken or a file changed upstream, open **Sync → Review pending changes**. An empty folder stays local until it contains a file. Deleting the top-level folder removes only its local copy. Drag-and-drop moves and writing HTML are not supported.
+
+In a writable GitHub folder, choose **Import files…** or **Import a folder…** from the folder menu.
+MARS adds UTF-8 Markdown and text files to the working copy and keeps their relative paths and extensions.
+It also accepts ZIP archives of these files and skips paths already in use, excluded paths, and unsupported files.
+The folder’s **Send updates** setting controls when MARS commits the additions. With **Manual**, use **Sync now** to send them.
+You can rename new files and folders before the first send. Read-only GitHub folders do not accept local imports.
+
 MARS follows the latest GitHub branch tree, including after a force-push. It matches renames when GitHub or file contents identify the move. Upstream deletions remove unedited local copies; files with unsynced changes become independent local copies. MARS never force-pushes.
 MARS merges independent GitHub edits against the last common file version. Overlapping edits keep both versions and show **Resolve conflicts**. The full Local and GitHub documents appear beside an editable Result. Pick a side for each conflict or edit and mark it resolved.
 If you and GitHub rename the same item to different names, choose **Keep GitHub’s name** or **Use my name** under **Review pending changes**. Keeping GitHub’s name does not write to the repository.

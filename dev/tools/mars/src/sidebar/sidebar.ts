@@ -485,11 +485,17 @@ async function newFolder(parentId: string | null = app.state.folderId) {
     const repo = githubRoot(app.state.nodes, app.node(parentId));
     if (repo?.github?.write && parentId) {
         try {
-            const n = await app.createFolder(app.uniqueName('New folder', parentId), parentId);
-            app.state.folderId = n.id;
-            startRename(n.id);
-        } catch {
-            toast('Could not create the folder.');
+            const id = await changeGitHubFiles(repo.id, {
+                kind: 'folder',
+                name: app.uniqueName('New folder', parentId),
+                parent: parentId,
+            });
+            if (id) {
+                app.state.folderId = id;
+                startRename(id);
+            }
+        } catch (error) {
+            toast(error instanceof Error ? error.message : 'Could not create the GitHub folder.');
         }
         return;
     }
@@ -668,19 +674,21 @@ async function unlinkDoc(n: TreeNode) {
 
 // Both menus use the same import actions, with an explicit target captured at activation.
 function importMenu(parentId: string | null): MenuEntry[] {
-    const disabled = parentId !== null && !incomingFolder(app.state.nodes, parentId);
+    const repo = githubRoot(app.state.nodes, app.node(parentId));
+    const github = repo?.github?.write ? repo.id : undefined;
+    const disabled = !github && parentId !== null && !incomingFolder(app.state.nodes, parentId);
     return [
         {
             label: 'Import files…',
             icon: 'upload',
             disabled,
-            run: () => pickImport('files', parentId),
+            run: () => pickImport('files', parentId, github),
         },
         {
             label: 'Import a folder…',
             icon: 'folderOpen',
             disabled,
-            run: () => pickImport('folder', parentId),
+            run: () => pickImport('folder', parentId, github),
         },
     ];
 }
@@ -697,6 +705,7 @@ function menuFor(n: TreeNode): MenuEntry[] {
                 ? [
                       { label: 'New document', icon: 'document' as const, run: () => newDoc(n.id) },
                       { label: 'New folder', icon: 'folder' as const, run: () => newFolder(n.id) },
+                      ...importMenu(n.id),
                   ]
                 : []),
             ...(n.githubFile?.conflict

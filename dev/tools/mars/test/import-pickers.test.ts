@@ -3,6 +3,7 @@ import { readFileSync } from 'node:fs';
 import { test } from 'node:test';
 import { runInNewContext } from 'node:vm';
 import { transformSync } from 'esbuild';
+import { githubRoot } from '../src/github/binding.ts';
 import { incomingFolder } from '../src/io/destination.ts';
 import type { TreeNode } from '../src/tree/model.ts';
 
@@ -27,13 +28,14 @@ function setup() {
         ]),
     );
     const state = { folderId: 'selected' };
-    const imports: { files: object[]; parentId: string | null }[] = [];
+    const imports: { files: object[]; parentId: string | null; github?: string }[] = [];
     // The module only needs two inputs. Stub its imports and evaluate the actual picker handlers.
     const code = transformSync(source.replace(/^import .*;$/gm, ''), { loader: 'ts' }).code.replace(/^export /gm, '');
     const pickers = runInNewContext(`${code}\n({pickImport, installImportPickers})`, {
         app: { state },
         $: (id: string) => inputs.get(id),
-        importFiles: (files: object[], parentId: string | null) => imports.push({ files, parentId }),
+        importFiles: (files: object[], parentId: string | null, _input: undefined, github?: string) =>
+            imports.push({ files, parentId, github }),
     });
     pickers.installImportPickers();
     const choose = (id: string) => {
@@ -50,11 +52,13 @@ function setup() {
 test('file and folder pickers retain separate targets across changes to the selected folder', () => {
     const { inputs, state, pickers, choose } = setup();
     pickers.pickImport('files', 'deep-folder');
-    pickers.pickImport('folder', 'other-folder');
+    pickers.pickImport('folder', 'other-folder', 'github-root');
     assert.equal(inputs.get('importInput')!.clicked, true);
     state.folderId = 'changed';
     assert.equal(choose('importInput').parentId, 'deep-folder');
-    assert.equal(choose('importFolderInput').parentId, 'other-folder');
+    const folderImport = choose('importFolderInput');
+    assert.equal(folderImport.parentId, 'other-folder');
+    assert.equal(folderImport.github, 'github-root');
     assert.equal(state.folderId, 'changed');
 });
 
@@ -95,11 +99,13 @@ test('shared import actions target the requested folder and reject read-only or 
         },
     };
     const child: TreeNode = { ...root, id: 'child', parentId: 'root', connection: undefined };
-    const picked: { kind: string; parentId: string | null }[] = [];
+    const nodes = [root, child];
+    const picked: { kind: string; parentId: string | null; github?: string }[] = [];
     const menuFor = runInNewContext(`${code}\nimportMenu`, {
-        app: { state: { nodes: [root, child], folderId: 'unrelated' } },
+        app: { state: { nodes, folderId: 'unrelated' }, node: (id: string) => nodes.find((n) => n.id === id) },
+        githubRoot,
         incomingFolder,
-        pickImport: (kind: string, parentId: string | null) => picked.push({ kind, parentId }),
+        pickImport: (kind: string, parentId: string | null, github?: string) => picked.push({ kind, parentId, github }),
     });
     for (const parentId of [null, child.id]) {
         const entries = menuFor(parentId);
@@ -110,8 +116,8 @@ test('shared import actions target the requested folder and reject read-only or 
         entries[0].run();
         entries[1].run();
         assert.deepEqual(picked.slice(-2), [
-            { kind: 'files', parentId },
-            { kind: 'folder', parentId },
+            { kind: 'files', parentId, github: undefined },
+            { kind: 'folder', parentId, github: undefined },
         ]);
     }
     for (const permission of ['view', 'comment'] as const) {
@@ -125,4 +131,13 @@ test('shared import actions target the requested folder and reject read-only or 
     root.connection!.phase = 'ended';
     assert.equal(menuFor(child.id)[0].disabled, true);
     assert.equal(menuFor('deleted-folder')[0].disabled, true);
+
+    delete root.connection;
+    root.github = { repository: 'owner/repo', branch: 'main', write: false };
+    assert.equal(menuFor(child.id)[0].disabled, true);
+    root.github.write = true;
+    const entry = menuFor(child.id)[0];
+    assert.equal(entry.disabled, false);
+    entry.run();
+    assert.deepEqual(picked.at(-1), { kind: 'files', parentId: child.id, github: root.id });
 });

@@ -92,9 +92,12 @@ const getIndex = async (root: string, source: GitHubSource, auth: GitHubAuthoriz
         : undefined;
 };
 
-/** Paths from the last GitHub check, including excluded files. Does not contact GitHub. */
-export async function knownGitHubPaths(root: string) {
-    const [index, nodes] = await Promise.all([db.getSide<BranchIndex>('github-index', root), db.allNodes()]);
+/** Paths from the last GitHub check and the supplied working tree, including excluded files. Does not contact GitHub. */
+export async function knownGitHubPaths(root: string, workingTree?: TreeNode[]) {
+    const [index, nodes] = await Promise.all([
+        db.getSide<BranchIndex>('github-index', root),
+        workingTree ?? db.allNodes(),
+    ]);
     return [
         ...new Set([
             ...(index?.files.map((file) => file.path) ?? []),
