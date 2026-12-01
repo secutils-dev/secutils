@@ -1,14 +1,15 @@
 // GitHub import and connection dialogs. Only the browser's GitHub client uses a PAT.
-import { node, state } from '../app.ts';
+import { node, onChange, state } from '../app.ts';
 import { flush, toast } from '../doc/viewer.js';
 import { onSideChange } from '../store/db.ts';
 import { hideTooltip } from '../ui/feedback.ts';
 import { icon } from '../ui/icons.ts';
 import { esc } from '../ui/ui.ts';
-import { SyncDialog, syncBackButton, syncManagement } from '../sync/dialog.ts';
+import { SyncDialog, syncBackButton, syncManagement, type FlowScreen } from '../sync/dialog.ts';
 import { bindScheduleFields, scheduleFields } from '../sync/schedule-dialog.ts';
 import { githubSchedule, githubScheduleKey, readSchedule, type SyncSchedule } from '../sync/schedule.ts';
 import { githubSource } from './api.ts';
+import { pendingGitHubAdditions } from './binding.ts';
 import { manageGitHubCredentials } from './credential-dialog.ts';
 import { gitHubCredentials, type CredentialLabel } from './credential-store.ts';
 import { openGitHubExclusions } from './exclusion-dialog.ts';
@@ -34,22 +35,34 @@ async function githubStatusDialog(id: string) {
     if (!node(id)?.github) return;
     const ui = new SyncDialog('githubSyncDialog');
     let problem = '';
+    const screen = (): FlowScreen | undefined => {
+        const folder = node(id),
+            source = folder?.github;
+        if (!source) return;
+        const waiting = pendingGitHubAdditions(state.nodes).get(id) ?? 0;
+        return {
+            title: 'Sync',
+            settings: true,
+            html: `<p class="github-sync-source" data-sync-field="source"><strong>${esc(source.repository)}</strong> · ${esc(source.branch)} <span class="permission-badge">${source.write ? 'Read and write' : 'Read-only'}</span></p>
+                <p data-sync-field="additions"${waiting ? '' : ' hidden'}>${waiting ? `${waiting} new ${waiting === 1 ? 'file is' : 'files are'} waiting to sync to GitHub.${source.write ? '' : ' Sending is off.'}` : ''}</p>
+                ${problem ? `<p class="sync-error" role="alert">${esc(problem)}</p>` : ''}
+                <div data-sync-field="review">${syncManagement(folder.githubReview?.pending ? [{ label: 'Review pending changes', value: 'review', icon: 'warning' }] : [])}</div>`,
+            buttons: [
+                { label: 'Disconnect this device', value: 'disconnect', empty: true, left: true },
+                { label: 'Sync now', value: 'now', primary: true },
+            ],
+        };
+    };
+    const unsubscribe = onChange(() => {
+        const view = screen();
+        if (view) ui.update(view);
+        else ui.close();
+    });
     try {
         while (ui.open) {
-            const folder = node(id),
-                source = folder?.github;
-            if (!source) return;
-            const action = await ui.screen({
-                title: 'Sync',
-                settings: true,
-                html: `<p class="github-sync-source"><strong>${esc(source.repository)}</strong> · ${esc(source.branch)} <span class="permission-badge">${source.write ? 'Read and write' : 'Read-only'}</span></p>
-                    ${problem ? `<p class="sync-error" role="alert">${esc(problem)}</p>` : ''}
-                    ${syncManagement(folder.githubReview?.pending ? [{ label: 'Review pending changes', value: 'review', icon: 'warning' }] : [])}`,
-                buttons: [
-                    { label: 'Disconnect this device', value: 'disconnect', empty: true, left: true },
-                    { label: 'Sync now', value: 'now', primary: true },
-                ],
-            });
+            const view = screen();
+            if (!view) return;
+            const action = await ui.screen(view);
             if (action.value === 'close') return;
             try {
                 if (action.value === 'settings') {
@@ -86,6 +99,7 @@ async function githubStatusDialog(id: string) {
             }
         }
     } finally {
+        unsubscribe();
         ui.close();
     }
 }

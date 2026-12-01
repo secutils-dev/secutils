@@ -118,6 +118,9 @@ MARS adds UTF-8 Markdown and text files to the working copy and keeps their rela
 It also accepts ZIP archives of these files and skips paths already in use, excluded paths, and unsupported files.
 The folder’s **Send updates** setting controls when MARS commits the additions. With **Manual**, use **Sync now** to send them.
 You can rename new files and folders before the first send. Read-only GitHub folders do not accept local imports.
+The **Pending Sync** clock marks new files and their containing folders until GitHub confirms the upload.
+Hover over or focus the clock to see the time until the next upload. The tooltip also shows manual or paused sync.
+An empty folder has no files to send, so it has no clock. Open **Sync** to see how many new files still need to reach GitHub.
 
 MARS follows the latest GitHub branch tree, including after a force-push. It matches renames when GitHub or file contents identify the move. Upstream deletions remove unedited local copies; files with unsynced changes become independent local copies. MARS never force-pushes.
 MARS merges independent GitHub edits against the last common file version. Overlapping edits keep both versions and show **Resolve conflicts**. The full Local and GitHub documents appear beside an editable Result. Pick a side for each conflict or edit and mark it resolved.

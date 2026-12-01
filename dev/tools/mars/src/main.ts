@@ -25,6 +25,7 @@ import { startAnalytics } from './platform/analytics.ts';
 import { renameNode } from './ui/rename.ts';
 import {
     githubReadOnly,
+    gitHubSendTooltip,
     installGitHubPolling,
     makeGitHubCopy,
     refreshGitHubCredential,
@@ -260,7 +261,10 @@ if (app.state.nodes.some((n) => n.connection || n.syncPending) || (await db.allS
 // The shell hides the body with `html.mars-boot`. Reveal it when the styles, the tree, and the
 // connection state are ready.
 document.documentElement.classList.remove('mars-boot');
-installTooltips();
+installTooltips((element) => {
+    const id = element.dataset.githubClock;
+    return id ? () => gitHubSendTooltip(id) : undefined;
+});
 // The address at startup. The steps below read this copy, because `openDoc` rewrites `location`.
 const request = new URL(location.href);
 const last = await db.getMeta<string>(LAST_DOC_KEY).catch(() => undefined);

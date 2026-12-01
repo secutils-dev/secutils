@@ -47,6 +47,7 @@ const BUSY_RETRY_MS = 1_000;
 const MAX_PULL_BYTES = 20 * 1024 * 1024;
 const MAX_BATCH_FILES = 30;
 const MAX_BATCH_TEXT_BYTES = 4 * 1024 * 1024;
+const relativeTime = new Intl.RelativeTimeFormat('en');
 
 interface Session {
     // Named credentials never keep plaintext in a session; each operation reads the current record.
@@ -734,7 +735,8 @@ async function sendGitHubFiles(
     const remoteFiles = new Map(files.map((file) => [file.path, file.sha]));
     const edits: { id: string; path: string; text: string; previousSha: string }[] = [];
     let bytes = 0,
-        blocked = 0;
+        blocked = 0,
+        acknowledged = false;
     let tree: Map<string, GitHubTreeEntry> | undefined;
     for (const [id, current] of snapshots) {
         const binding = current.node.githubFile;
@@ -756,6 +758,7 @@ async function sendGitHubFiles(
             const existing = tree.get(path);
             if (existing?.mode === '100644' && existing.sha === (await gitBlobOid(current.text))) {
                 await db.acknowledgeGitHubBlob(id, '', existing.sha, current.text);
+                acknowledged = true;
                 continue;
             }
             if (
@@ -783,6 +786,8 @@ async function sendGitHubFiles(
         edits.push({ id, path, text: current.text, previousSha });
         bytes += size;
     }
+    // BroadcastChannel only refreshes other tabs. Update this tab after recovering a lost receipt.
+    if (acknowledged) await app.serializePersistence(app.load);
     if (edits.length && canSend()) {
         signal?.throwIfAborted();
         const live = await db.getNode(root);
@@ -816,6 +821,37 @@ let githubTimer: ReturnType<typeof setTimeout> | undefined;
 let suspended = false;
 const githubAvailable = () => !suspended && !document.hidden && navigator.onLine && !db.isTemporaryStorage();
 
+function scheduledGitHubTimes(id: string, source: NonNullable<TreeNode['github']>, session: Session) {
+    const key = githubScheduleKey(id);
+    const { receive, send } = readSchedule(key, gitHubScheduleOptions(source));
+    return {
+        send,
+        receiveAt: typeof receive === 'number' ? (session.receivedAt ?? 0) + receive : Infinity,
+        sendAt: typeof send === 'number' && githubSendPending(key) ? syncEdit(key).at + send : Infinity,
+        notBefore: Math.max(session.retryAt ?? 0, session.wakeAt ?? 0),
+    };
+}
+
+/** Describes the next outgoing sync for a pending row, using the same deadlines as the scheduler. */
+export function gitHubSendTooltip(id: string) {
+    const repo = githubRoot(app.state.nodes, app.node(id));
+    if (!repo?.github) return 'Pending Sync';
+    if (!repo.github.write) return 'Sending is off. Open Sync settings to enable it.';
+    const session = sessions.get(repo.id);
+    if (!session || session.paused || session.retryAt === Infinity) return 'Sync paused. Check your GitHub credential.';
+    if (session.busy) return 'GitHub Sync in progress.';
+    const { send, sendAt, notBefore } = scheduledGitHubTimes(repo.id, repo.github, session);
+    if (send === 'manual') return 'Manual sync. Select Sync now to send changes.';
+    if (!navigator.onLine) return 'Offline. Sync resumes when you reconnect.';
+    if (!Number.isFinite(sendAt)) return 'No upload scheduled. Open Sync for details.';
+    const now = Date.now();
+    const seconds = Math.ceil((Math.max(sendAt, notBefore) - now) / 1_000);
+    if (seconds <= 0) return 'Upload due now.';
+    const time =
+        seconds < 60 ? relativeTime.format(seconds, 'second') : relativeTime.format(Math.round(seconds / 60), 'minute');
+    return `${(session.retryAt ?? 0) > now ? 'Retry' : 'Next upload'} ${time}.`;
+}
+
 function planGitHub() {
     clearTimeout(githubTimer);
     if (!githubAvailable()) {
@@ -833,11 +869,8 @@ function planGitHub() {
             continue;
         }
         if (session.paused || session.busy) continue;
-        const key = githubScheduleKey(id);
-        const { receive, send } = readSchedule(key, gitHubScheduleOptions(source));
-        const receiveAt = typeof receive === 'number' ? (session.receivedAt ?? 0) + receive : Infinity;
-        const sendAt = typeof send === 'number' && githubSendPending(key) ? syncEdit(key).at + send : Infinity;
-        const due = Math.max(Math.min(receiveAt, sendAt), session.retryAt ?? 0, session.wakeAt ?? 0);
+        const { receiveAt, sendAt, notBefore } = scheduledGitHubTimes(id, source, session);
+        const due = Math.max(Math.min(receiveAt, sendAt), notBefore);
         if (due <= now) {
             const pass = sendAt <= receiveAt ? 'send' : 'receive';
             void syncGitHub(id, pass)

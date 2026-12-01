@@ -37,7 +37,7 @@ import * as sync from '../sync/index.ts';
 import { incomingFolder } from '../io/destination.ts';
 import { pickImport } from '../io/pickers.ts';
 import { renameNode } from '../ui/rename.ts';
-import { githubRoot } from '../github/binding.ts';
+import { githubRoot, pendingGitHubAdditions } from '../github/binding.ts';
 import { openGitHubDialog } from '../github/dialog.ts';
 import { excludeGitHubItem } from '../github/exclusion-dialog.ts';
 import { forgetGitHubSession } from '../github/workspace.ts';
@@ -279,7 +279,23 @@ const docLink = (n: TreeNode, content: string) =>
         ? `<button type="button" class="tree-link" tabindex="-1" draggable="false" aria-label="${esc(n.name)}">${content}</button>`
         : `<a class="tree-link" href="${esc(location.pathname)}#doc=${encodeURIComponent(n.id)}" tabindex="-1" draggable="false" aria-label="${esc(n.name)}"${hasSyncGlyph(n) ? ` aria-description="${esc(syncedAncestor(app.state.nodes, n) ? `Sync inherited from ${syncedAncestor(app.state.nodes, n)!.name}` : 'Sync configured')}"` : ''}${n.id === app.state.currentId ? ' aria-current="page"' : ''}>${content}</a>`;
 
-function rowHtml({ n, depth }: { n: TreeNode; depth: number }) {
+function githubPending(n: TreeNode, additions: ReadonlyMap<string, number>) {
+    const review = n.githubChange || n.githubReview?.pending;
+    if (!review && !additions.has(n.id)) return;
+    const blocked = n.githubChange?.blocked || n.githubReview?.blocked;
+    return {
+        title: blocked ? (n.githubChange ? 'Rename blocked' : 'GitHub changes blocked') : 'Pending Sync',
+        glyph: blocked ? ('warning' as const) : ('clock' as const),
+        action: review ? 'review' : 'sync',
+    };
+}
+
+const githubPendingHtml = (n: TreeNode, pending: ReturnType<typeof githubPending>) =>
+    pending
+        ? `<button class="tree-connection" type="button" data-github-pending="${pending.action}"${pending.glyph === 'clock' ? ` data-github-clock="${esc(n.id)}" data-tooltip-help` : ''} data-tooltip="${pending.title}" aria-label="${pending.title}">${icon(pending.glyph)}</button>`
+        : '';
+
+function rowHtml({ n, depth }: { n: TreeNode; depth: number }, additions: ReadonlyMap<string, number>) {
     const folder = n.kind === 'folder';
     const defaultFolder = isDefaultFolder(n);
     const hasKids = folder && app.state.nodes.some((c) => c.parentId === n.id);
@@ -288,16 +304,9 @@ function rowHtml({ n, depth }: { n: TreeNode; depth: number }) {
     const githubDescription = n.github ? `GitHub · ${n.github.write ? 'Read and write' : 'Read-only'}` : '';
     const glyph = `<span class="tree-icon${defaultFolder ? ' tree-icon-default' : ''}" aria-hidden="true"${githubDescription ? ` title="${githubDescription}"` : ''}>${n.github ? githubIcon(!n.github.write) : folder ? folderIcon(!!n.open, defaultFolder, hasSyncGlyph(n)) : documentIcon(hasSyncGlyph(n))}</span>`;
     const content = `${folder ? chevron : '<span class="tree-chevron leaf"></span>'}${glyph}${labelHtml(n)}${folder ? '' : badgesHtml(n)}`;
+    const pending = githubPending(n, additions);
     const description = [
-        n.githubChange?.blocked
-            ? 'Rename blocked'
-            : n.githubChange
-              ? 'Pending Sync'
-              : n.githubReview?.blocked
-                ? 'GitHub changes blocked'
-                : n.githubReview?.pending
-                  ? 'Pending Sync'
-                  : '',
+        pending?.title,
         githubDescription,
         defaultFolder ? 'Default destination' : '',
         hasSyncGlyph(n)
@@ -308,23 +317,18 @@ function rowHtml({ n, depth }: { n: TreeNode; depth: number }) {
     ]
         .filter(Boolean)
         .join('. ');
-    const pending = n.githubChange || n.githubReview?.pending;
-    const blocked = n.githubChange?.blocked || n.githubReview?.blocked;
-    const title = blocked ? (n.githubChange ? 'Rename blocked' : 'GitHub changes blocked') : 'Pending Sync';
-    const status = pending
-        ? `<button class="tree-connection" type="button" data-github-pending title="${title}" aria-label="${title}">${icon(blocked ? 'warning' : 'clock')}</button>`
-        : '';
     return `<div class="tree-row" role="treeitem"${description ? ` aria-description="${esc(description)}"` : ''} data-id="${n.id}" data-kind="${n.kind}" style="--depth:${depth}" tabindex="-1" draggable="${renaming === n.id ? 'false' : 'true'}"
-${folder ? `aria-expanded="${!!n.open}"` : ''} aria-selected="${selected}" aria-level="${depth + 1}">${!folder && renaming !== n.id ? docLink(n, content) : content}${status}${connectionHtml(n)}${moreHtml(n)}</div>`;
+${folder ? `aria-expanded="${!!n.open}"` : ''} aria-selected="${selected}" aria-level="${depth + 1}">${!folder && renaming !== n.id ? docLink(n, content) : content}${githubPendingHtml(n, pending)}${connectionHtml(n)}${moreHtml(n)}</div>`;
 }
 
-function resultHtml(r: Result) {
+function resultHtml(r: Result, additions: ReadonlyMap<string, number>) {
     const path = folderPath(r.n);
     const glyph = r.smart
         ? `<span class="tree-icon smart" title="Matches by meaning" aria-label="Matches by meaning">${icon('sparkles')}</span>`
         : `<span class="tree-icon">${documentIcon(hasSyncGlyph(r.n))}</span>`;
     const content = `${glyph}${labelHtml(r.n)}${path ? `<span class="tree-path" title="${esc(path)}">${esc(path)}</span>` : ''}${badgesHtml(r.n)}${r.snippet ? `<span class="tree-snippet">${esc(r.snippet)}</span>` : ''}`;
-    return `<div class="tree-row result${r.snippet ? ' has-snippet' : ''}" role="treeitem" data-id="${r.n.id}" data-kind="doc"${r.start === undefined ? '' : ` data-start="${r.start}"`} tabindex="-1" draggable="false" aria-selected="${r.n.id === app.state.currentId}" aria-level="1">${renaming !== r.n.id ? docLink(r.n, content) : content}${connectionHtml(r.n)}${moreHtml(r.n)}</div>`;
+    const pending = githubPending(r.n, additions);
+    return `<div class="tree-row result${r.snippet ? ' has-snippet' : ''}" role="treeitem"${pending ? ` aria-description="${pending.title}"` : ''} data-id="${r.n.id}" data-kind="doc"${r.start === undefined ? '' : ` data-start="${r.start}"`} tabindex="-1" draggable="false" aria-selected="${r.n.id === app.state.currentId}" aria-level="1">${renaming !== r.n.id ? docLink(r.n, content) : content}${githubPendingHtml(r.n, pending)}${connectionHtml(r.n)}${moreHtml(r.n)}</div>`;
 }
 
 // A rename keeps its native input until it ends. Recreating a focused selection can trigger
@@ -355,9 +359,10 @@ export function render() {
     const focusedRow = active?.closest<HTMLElement>('#tree .tree-row')?.dataset.id;
     const focusedControl = active?.matches('.tree-more')
         ? '.tree-more'
-        : active?.matches('[data-connection]')
-          ? '[data-connection]'
+        : active?.matches('.tree-connection')
+          ? '.tree-connection'
           : null;
+    const additions = pendingGitHubAdditions(app.state.nodes);
     rendering = true;
     try {
         if (!app.state.nodes.length) {
@@ -366,10 +371,12 @@ export function render() {
             const { rows, note } = searchResults(q);
             const noteHtml = note ? `<div class="tree-note">${esc(note)}</div>` : '';
             tree.innerHTML = rows.length
-                ? rows.map(resultHtml).join('') + noteHtml
+                ? rows.map((row) => resultHtml(row, additions)).join('') + noteHtml
                 : noteHtml || '<div class="tree-empty">No documents match.</div>';
         } else {
-            tree.innerHTML = visibleRows().map(rowHtml).join('');
+            tree.innerHTML = visibleRows()
+                .map((row) => rowHtml(row, additions))
+                .join('');
         }
         // Rows are rebuilt during Sync. Use the document timeline so replacement
         // icons continue their full turn instead of restarting on every update.
@@ -892,9 +899,13 @@ tree.addEventListener('click', (e) => {
     if (target.closest('.tree-rename')) return;
     const n = rowNode(target);
     if (!n) return;
-    if (target.closest('[data-github-pending]')) {
+    const githubBadge = target.closest<HTMLElement>('[data-github-pending]');
+    if (githubBadge) {
         const repo = githubRoot(app.state.nodes, n);
-        if (repo) void reviewGitHubChanges(repo.id, n.githubChange?.id);
+        if (repo) {
+            if (githubBadge.dataset.githubPending === 'review') void reviewGitHubChanges(repo.id, n.githubChange?.id);
+            else openGitHubDialog(repo.id);
+        }
         return;
     }
     if (target.closest('[data-connection]')) {
@@ -924,7 +935,8 @@ tree.addEventListener('click', (e) => {
 });
 tree.addEventListener('dblclick', (e) => {
     const n = rowNode(e.target as HTMLElement);
-    if (n && !(e.target as HTMLElement).closest('.tree-more, .tree-chevron, .tree-rename')) startRename(n.id);
+    if (n && !(e.target as HTMLElement).closest('.tree-more, .tree-chevron, .tree-rename, .tree-connection'))
+        startRename(n.id);
 });
 tree.addEventListener('contextmenu', (e) => {
     const n = rowNode(e.target as HTMLElement);
@@ -938,7 +950,7 @@ tree.addEventListener('contextmenu', (e) => {
     openMenu({ x: e.clientX, y: e.clientY }, menuFor(n), `Actions for ${n.name}`);
 });
 tree.addEventListener('keydown', (e) => {
-    const badge = (e.target as HTMLElement).closest<HTMLElement>('[data-connection]');
+    const badge = (e.target as HTMLElement).closest('.tree-connection');
     if (badge && (e.key === 'Enter' || e.key === ' ')) {
         e.stopPropagation();
         return;

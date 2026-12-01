@@ -31,6 +31,8 @@ Use **Exclude from Sync** in a file or folder menu to hide its GitHub path on th
 For a writable GitHub folder, use **Import files…** or **Import a folder…** in its folder menu.
 These actions add Markdown and text files at new paths. MARS keeps the folder structure and skips existing paths.
 MARS saves additions in the working copy. You can rename them before **Send updates** or **Sync now** sends them to GitHub.
+The **Pending Sync** clock marks new files and their folders until GitHub confirms the upload. An empty folder has no files to send.
+Hover over or focus the clock to see the time until the next upload or why it waits.
 
 Pick the section for the task:
 

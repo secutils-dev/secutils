@@ -1,3 +1,4 @@
+import { createHash } from 'node:crypto';
 import { mkdir, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 
@@ -54,6 +55,145 @@ const githubEditMarker = (page: Page) =>
     const key = Object.keys(localStorage).find((key) => /^mars\.syncSchedule:github:.*:edited$/.test(key));
     return key ? localStorage.getItem(key) : null;
   });
+
+const testToken = 'github_pat_synthetic_test';
+type CommitFiles = { additions: { path: string; contents: string }[]; deletions?: { path: string }[] };
+
+// Replace only GitHub's HTTP API. The browser still runs MARS's real IndexedDB, scheduler, and commit client.
+async function mockGitHubBranch(page: Page) {
+  const files = new Map([
+    ['Notes.md', '# Original notes\n'],
+    ['keep.js', 'unchanged'],
+  ]);
+  const commits: CommitFiles[] = [];
+  const controls = {
+    beforeHead: undefined as Promise<void> | undefined,
+    beforeCommit: undefined as Promise<void> | undefined,
+    nextResult: 'ok' as 'ok' | 'reject' | 'lose-response',
+  };
+  const hash = (text: string) => createHash('sha1').update(text).digest('hex');
+  // Playwright's WebKit interceptor cannot fulfill a 304. It still exercises the same Git tree and commit API.
+  const canMockNotModified = page.context().browser()?.browserType().name() !== 'webkit';
+  const blobs = new Map<string, string>();
+  const trees = new Map<string, { path: string; mode: string; type: string; sha: string; size?: number }[]>();
+  let version = 0;
+  let head = { commit: '', tree: '' };
+  const update = (mutate?: (files: Map<string, string>) => void) => {
+    mutate?.(files);
+    const directories = new Set<string>();
+    const tree = [...files].map(([path, text]) => {
+      for (let end = path.lastIndexOf('/'); end > 0; end = path.lastIndexOf('/', end - 1))
+        directories.add(path.slice(0, end));
+      const size = Buffer.byteLength(text);
+      const sha = hash(`blob ${size}\0${text}`);
+      blobs.set(sha, text);
+      return { path, sha, size, mode: '100644', type: 'blob' };
+    });
+    const entries = [
+      ...tree,
+      ...[...directories].map((path) => ({ path, sha: hash(path), mode: '040000', type: 'tree' })),
+    ];
+    head = { commit: hash(`commit ${++version}`), tree: hash(JSON.stringify(entries)) };
+    trees.set(head.tree, entries);
+  };
+  update();
+
+  await page.route('https://api.github.com/**', async (route) => {
+    const request = route.request();
+    const url = new URL(request.url());
+    const headers = {
+      'access-control-allow-origin': '*',
+      'access-control-allow-headers': 'authorization, content-type, if-none-match',
+      'access-control-allow-methods': 'GET, POST, OPTIONS',
+      'access-control-expose-headers': 'ETag',
+    };
+    if (request.method() === 'OPTIONS') return route.fulfill({ status: 204, headers });
+    expect(await request.headerValue('authorization')).toBe(`Bearer ${testToken}`);
+    const respond = (json: unknown, status = 200) => route.fulfill({ status, headers, json });
+    if (url.pathname === '/repos/fake/notes')
+      return respond({ full_name: 'fake/notes', default_branch: 'main', private: true });
+    if (url.pathname === '/repos/fake/notes/branches/main') {
+      await controls.beforeHead;
+      const etag = `"${head.commit}"`;
+      if (canMockNotModified && (await request.headerValue('if-none-match')) === etag)
+        return route.fulfill({ status: 304, headers: { ...headers, etag } });
+      return route.fulfill({
+        headers: { ...headers, etag },
+        json: { commit: { sha: head.commit, commit: { tree: { sha: head.tree } } } },
+      });
+    }
+    const objectId = url.pathname.split('/').at(-1)!;
+    if (url.pathname.includes('/git/trees/') && url.searchParams.get('recursive') === '1')
+      return trees.has(objectId) ? respond({ tree: trees.get(objectId), truncated: false }) : respond({}, 404);
+    if (url.pathname.includes('/git/blobs/') && blobs.has(objectId))
+      return respond({
+        sha: objectId,
+        encoding: 'base64',
+        content: Buffer.from(blobs.get(objectId)!).toString('base64'),
+      });
+    if (url.pathname === '/graphql' && request.method() === 'POST') {
+      const { query, variables } = request.postDataJSON();
+      if (query.startsWith('query MarsBlobs')) {
+        const repository: Record<string, unknown> = {};
+        for (const [key, sha] of Object.entries(variables as Record<string, string>))
+          if (key.startsWith('oid') && blobs.has(sha))
+            repository[`b${key.slice(3)}`] = { oid: sha, isTruncated: false, isBinary: false, text: blobs.get(sha) };
+        return respond({ data: { repository } });
+      }
+      expect(query).toContain('createCommitOnBranch');
+      const { input } = variables;
+      const change: CommitFiles = input.fileChanges;
+      expect(input.branch).toEqual({ repositoryNameWithOwner: 'fake/notes', branchName: 'main' });
+      commits.push(change);
+      await controls.beforeCommit;
+      if (input.expectedHeadOid !== head.commit) return respond({ errors: [{ message: 'Expected head changed' }] });
+      const result = controls.nextResult;
+      controls.nextResult = 'ok';
+      if (result === 'reject') return respond({ message: 'Resource not accessible by personal access token' }, 403);
+      update((files) => {
+        for (const item of change.deletions ?? []) expect(files.delete(item.path)).toBe(true);
+        for (const item of change.additions) files.set(item.path, Buffer.from(item.contents, 'base64').toString());
+      });
+      if (result === 'lose-response') return route.abort('connectionreset');
+      return respond({ data: { createCommitOnBranch: { commit: { oid: head.commit } } } });
+    }
+    return respond({}, 404);
+  });
+  return { files, commits, controls, update };
+}
+
+const treeRow = (page: Page, name: string) =>
+  page.getByRole('treeitem').filter({ has: page.getByRole('button', { name: `Actions for ${name}`, exact: true }) });
+
+const pendingBadge = (page: Page, name: string) =>
+  treeRow(page, name).getByRole('button', { name: 'Pending Sync', exact: true });
+
+async function gitHubAction(page: Page, item: string, entry: string) {
+  await page.getByRole('button', { name: `Actions for ${item}`, exact: true }).click();
+  await page.getByRole('menuitem', { name: entry, exact: true }).click();
+}
+
+async function importWritableBranch(page: Page, send: 'manual' | '60000') {
+  await page.goto('/');
+  await page.getByRole('button', { name: 'New document, folder, or import' }).click();
+  await page.getByRole('menuitem', { name: 'Import from GitHub…' }).click();
+  const importer = page.getByRole('dialog', { name: 'Import from GitHub' });
+  await importer.getByLabel('Repository (required)').fill('fake/notes');
+  await addCredential(page, importer, testToken);
+  await importer.getByLabel('Receive updates').selectOption('manual');
+  await importer.getByLabel('Send updates').selectOption(send);
+  await importer.getByRole('button', { name: 'Import folder' }).click();
+  await expect(importer).not.toBeVisible();
+  await expect(treeRow(page, 'notes')).toBeVisible();
+}
+
+async function createGitHubDocument(page: Page, parent: string, name: string) {
+  await gitHubAction(page, parent, 'New document');
+  const create = page.getByRole('dialog', { name: 'New document' });
+  await create.getByLabel('Document name').fill(name);
+  await create.getByRole('button', { name: 'Create' }).click();
+  await expect(page.getByRole('link', { name, exact: true })).toBeVisible();
+}
 
 test('GitHub import loads nested files and sends one commit with the expected branch head', async ({ page }) => {
   await page.clock.install();
@@ -658,70 +798,9 @@ test('a writable GitHub folder can import, add, rename and delete files without 
   page,
 }, testInfo) => {
   test.setTimeout(60_000);
-  const { createHash } = await import('node:crypto');
-  const oid = (n: number) => n.toString(16).repeat(40);
-  const sha = (text: string) =>
-    createHash('sha1')
-      .update(`blob ${Buffer.byteLength(text)}\0${text}`)
-      .digest('hex');
-  let version = 1;
-  const remote = new Map([
-    ['Notes.md', '# Original notes\n'],
-    ['keep.js', 'unchanged'],
-  ]);
-  const requests: { additions: { path: string; contents: string }[]; deletions?: { path: string }[] }[] = [];
-  let gate: Promise<void> | null = null;
-  await page.route('https://api.github.com/**', async (route) => {
-    const request = route.request(),
-      path = new URL(request.url()).pathname;
-    const headers = {
-      'access-control-allow-origin': '*',
-      'access-control-allow-headers': 'authorization, content-type, if-none-match',
-      'access-control-allow-methods': 'GET, POST, OPTIONS',
-    };
-    if (request.method() === 'OPTIONS') return route.fulfill({ status: 204, headers });
-    let json: unknown;
-    if (path === '/repos/fake/notes') json = { full_name: 'fake/notes', default_branch: 'main' };
-    else if (path.endsWith('/branches/main')) {
-      await gate;
-      json = { commit: { sha: oid(version), commit: { tree: { sha: oid(version + 8) } } } };
-    } else if (path.includes('/trees/'))
-      json = {
-        tree: [...remote].map(([name, text]) => ({
-          path: name,
-          mode: '100644',
-          type: 'blob',
-          sha: sha(text),
-          size: Buffer.byteLength(text),
-        })),
-      };
-    else if (path.includes('/blobs/')) {
-      const text = [...remote.values()].find((value) => path.endsWith(sha(value)))!;
-      json = { sha: sha(text), encoding: 'base64', content: Buffer.from(text).toString('base64') };
-    } else if (path === '/graphql') {
-      const { input } = request.postDataJSON().variables;
-      expect(input.expectedHeadOid).toBe(oid(version));
-      requests.push(input.fileChanges);
-      for (const deletion of input.fileChanges.deletions ?? []) expect(remote.delete(deletion.path)).toBe(true);
-      for (const item of input.fileChanges.additions)
-        remote.set(item.path, Buffer.from(item.contents, 'base64').toString());
-      json = { data: { createCommitOnBranch: { commit: { oid: oid(++version) } } } };
-    } else return route.abort();
-    return route.fulfill({ json, headers });
-  });
-  const action = async (item: string, entry: string) => {
-    await page.getByRole('button', { name: `Actions for ${item}`, exact: true }).click();
-    await page.getByRole('menuitem', { name: entry, exact: true }).click();
-  };
-  await page.goto('/');
-  await page.getByRole('button', { name: 'New document, folder, or import' }).click();
-  await page.getByRole('menuitem', { name: 'Import from GitHub…' }).click();
-  const importer = page.getByRole('dialog', { name: 'Import from GitHub' });
-  await importer.getByLabel('Repository (required)').fill('fake/notes');
-  await addCredential(page, importer, 'github_pat_synthetic_test');
-  await importer.getByLabel('Send updates').selectOption('60000');
-  await importer.getByRole('button', { name: 'Import folder' }).click();
-  await expect(importer).not.toBeVisible();
+  const { files: remote, commits: requests, controls, update } = await mockGitHubBranch(page);
+  const action = (item: string, entry: string) => gitHubAction(page, item, entry);
+  await importWritableBranch(page, '60000');
   const syncDialog = page.getByRole('dialog', { name: 'Sync', exact: true });
   const syncNow = async () => {
     await action('notes', 'Sync');
@@ -731,7 +810,7 @@ test('a writable GitHub folder can import, add, rename and delete files without 
   await action('notes', 'Sync');
   await syncDialog.getByRole('button', { name: 'Sync settings' }).click();
   const timing = page.getByRole('dialog', { name: 'Sync settings' });
-  await expect(timing.getByLabel('Receive updates')).toHaveValue('60000');
+  await expect(timing.getByLabel('Receive updates')).toHaveValue('manual');
   await expect(timing.getByLabel('Send updates')).toHaveValue('60000');
   await timing.getByLabel('Send updates').selectOption('manual');
   await timing.getByRole('button', { name: 'Save' }).click();
@@ -794,10 +873,9 @@ test('a writable GitHub folder can import, add, rename and delete files without 
   await expect(page.getByRole('button', { name: 'Pending Sync', exact: true })).toHaveCount(2);
   await action('Drafts', 'New folder');
   await saveName('Sections');
-  await action('Sections', 'New document');
-  const create = page.getByRole('dialog', { name: 'New document' });
-  await create.getByLabel('Document name').fill('Draft');
-  await create.getByRole('button', { name: 'Create' }).click();
+  await expect(pendingBadge(page, 'Sections')).toHaveCount(0);
+  await createGitHubDocument(page, 'Sections', 'Draft');
+  for (const name of ['notes', 'Drafts', 'Sections', 'Draft']) await expect(pendingBadge(page, name)).toBeVisible();
   await action('Draft', 'Rename');
   await saveName('Renamed draft');
   await action('Sections', 'Rename');
@@ -829,18 +907,27 @@ test('a writable GitHub folder can import, add, rename and delete files without 
   await expect(page.getByRole('link', { name: 'Reference', exact: true })).toBeVisible();
   await action('Drafts', 'Rename');
   await saveName('Workshop');
-  await expect(page.getByRole('button', { name: 'Pending Sync', exact: true })).toHaveCount(0);
+  for (const name of ['notes', 'Workshop', 'Chapters', 'Renamed draft', 'From disk', 'Picked', 'nested', 'Reference'])
+    await expect(pendingBadge(page, name)).toBeVisible();
+  await pendingBadge(page, 'Workshop').hover();
+  await expect(page.getByRole('tooltip')).toHaveText('Manual sync. Select Sync now to send changes.');
+  await page.keyboard.press('Escape');
+  await expect(page.getByRole('tooltip')).toHaveCount(0);
   expect(requests).toHaveLength(0);
   await action('notes', 'Sync');
   await openSettings(page, syncDialog);
   await timing.getByLabel('Send updates').selectOption('never');
   await timing.getByRole('button', { name: 'Save' }).click();
   await expect(syncDialog.getByText('Read-only', { exact: true })).toBeVisible();
+  await expect(syncDialog.getByText('3 new files are waiting to sync to GitHub. Sending is off.')).toBeVisible();
   await syncDialog.getByRole('button', { name: 'Sync now' }).click();
   await expect(syncDialog).not.toBeVisible();
+  await pendingBadge(page, 'Renamed draft').focus();
+  await expect(page.getByRole('tooltip')).toHaveText('Sending is off. Open Sync settings to enable it.');
   expect(requests).toHaveLength(0);
   await page.reload();
-  await expect(page.getByRole('link', { name: 'Renamed draft', exact: true })).toBeVisible();
+  await expect(pendingBadge(page, 'Renamed draft')).toBeVisible();
+  await expect(pendingBadge(page, 'Workshop')).toBeVisible();
   expect(requests).toHaveLength(0);
   await action('notes', 'Sync');
   await openSettings(page, syncDialog);
@@ -857,6 +944,7 @@ test('a writable GitHub folder can import, add, rename and delete files without 
   ]);
   expect(remote.get('From disk.MDX')).toBe(bomText);
   expect(remote.get('Workshop/Chapters/Picked/nested/Reference.TXT')).toBe('Folder import\n');
+  await expect(page.getByRole('button', { name: 'Pending Sync', exact: true })).toHaveCount(0);
   await action('Notes', 'Duplicate');
   await expect(page.getByRole('link', { name: 'Notes (copy)', exact: true })).toBeVisible();
   expect(remote.has('Notes (copy).md')).toBe(false);
@@ -864,10 +952,8 @@ test('a writable GitHub folder can import, add, rename and delete files without 
   expect(remote.get('Notes (copy).md')).toBe('# Original notes\n');
   await action('Notes (copy)', 'Rename');
   await rename.fill('Archive');
-  let release!: () => void;
-  gate = new Promise<void>((resolve) => {
-    release = resolve;
-  });
+  const renameHead = Promise.withResolvers<void>();
+  controls.beforeHead = renameHead.promise;
   await rename.press('Enter');
   await expect(page.getByRole('link', { name: 'Archive', exact: true })).toBeVisible();
   await expect(
@@ -878,9 +964,8 @@ test('a writable GitHub folder can import, add, rename and delete files without 
   ).toBeVisible();
   expect(remote.has('Notes (copy).md')).toBe(true);
   expect(remote.has('Archive.md')).toBe(false);
-  remote.set('Archive.md', '# Existing upstream\n');
-  version++;
-  release();
+  update((files) => files.set('Archive.md', '# Existing upstream\n'));
+  renameHead.resolve();
   await syncNow();
   await expect(page.getByRole('button', { name: 'Rename blocked', exact: true })).toBeVisible({ timeout: 12_000 });
   expect(remote.get('Archive.md')).toBe('# Existing upstream\n');
@@ -906,15 +991,13 @@ test('a writable GitHub folder can import, add, rename and delete files without 
   await action('Renamed notes', 'Delete');
   const remove = page.getByRole('dialog', { name: 'Delete "Renamed notes"?' });
   await expect(remove.getByText(/deletes the selected files from the GitHub branch/)).toBeVisible();
-  gate = new Promise<void>((resolve) => {
-    release = resolve;
-  });
+  const deleteHead = Promise.withResolvers<void>();
+  controls.beforeHead = deleteHead.promise;
   await remove.getByRole('button', { name: 'Delete document' }).click();
   await expect(page.getByRole('link', { name: 'Renamed notes', exact: true })).toHaveCount(0);
   expect(remote.get('Renamed notes.md')).toBe('# Original notes\n');
-  remote.set('Renamed notes.md', '# Edited upstream\n');
-  version++;
-  release();
+  update((files) => files.set('Renamed notes.md', '# Edited upstream\n'));
+  deleteHead.resolve();
   await syncNow();
   await expect(page.getByRole('button', { name: 'GitHub changes blocked', exact: true })).toBeVisible({
     timeout: 12_000,
@@ -944,6 +1027,76 @@ test('a writable GitHub folder can import, add, rename and delete files without 
   expect(remote.get('keep.js')).toBe('unchanged');
   expect(requests).toHaveLength(4);
 });
+
+test('a scheduled GitHub addition shows Pending Sync until the commit response arrives', async ({ page }) => {
+  await page.clock.install();
+  const { files, commits, controls } = await mockGitHubBranch(page);
+  await importWritableBranch(page, '60000');
+  await createGitHubDocument(page, 'notes', 'New draft');
+  const before = await githubEditMarker(page);
+  const text = '# Draft from MARS\n';
+  await page.evaluate((text) => (window as EditorWindow).__suEditorAPI.setText(text), text);
+  await page.getByRole('button', { name: 'Preview', exact: true }).click();
+  await expect.poll(() => githubEditMarker(page)).not.toBe(before);
+  await expect(page.getByRole('heading', { name: 'Draft from MARS' })).toBeVisible();
+  await expect(pendingBadge(page, 'notes')).toBeVisible();
+  const pending = pendingBadge(page, 'New draft');
+  await pending.focus();
+  const tooltip = page.getByRole('tooltip');
+  await expect(tooltip).toHaveText(/^Next upload in (1 minute|\d+ seconds)\.$/);
+  await expect(pending).toHaveAccessibleDescription(/^Next upload in /);
+  const dialog = page.getByRole('dialog', { name: 'Sync', exact: true });
+  const status = dialog.getByText('1 new file is waiting to sync to GitHub.');
+
+  const commit = Promise.withResolvers<void>();
+  controls.beforeCommit = commit.promise;
+  try {
+    await page.clock.fastForward(30_000);
+    await expect(tooltip).toHaveText(/^Next upload in ([12]\d|3[0-2]) seconds\.$/);
+    expect(commits).toHaveLength(0);
+    await page.clock.fastForward(31_000);
+    await expect.poll(() => commits.length).toBe(1);
+    await expect(tooltip).toHaveText('GitHub Sync in progress.');
+    await pending.press('Enter');
+    await expect(status).toBeVisible();
+    expect(files.has('New draft.md')).toBe(false);
+    expect(commits[0].additions).toEqual([{ path: 'New draft.md', contents: Buffer.from(text).toString('base64') }]);
+  } finally {
+    commit.resolve();
+  }
+  await expect(status).toBeHidden();
+  await dialog.getByRole('button', { name: 'Close', exact: true }).click();
+  await expect(pending).toHaveCount(0);
+  await expect(pendingBadge(page, 'notes')).toHaveCount(0);
+  expect(files.get('New draft.md')).toBe(text);
+});
+
+for (const outcome of ['reject', 'lose-response'] as const) {
+  test(`a GitHub addition stays pending after ${outcome === 'reject' ? 'a rejected commit' : 'a lost commit response'}`, async ({
+    page,
+  }) => {
+    await page.clock.install();
+    const { files, commits, controls } = await mockGitHubBranch(page);
+    await importWritableBranch(page, '60000');
+    await createGitHubDocument(page, 'notes', 'Retry draft');
+    controls.nextResult = outcome;
+
+    await page.clock.fastForward(61_000);
+    await expect(page.getByText(/Your edit is saved in MARS but not synced to GitHub/)).toBeVisible();
+    await expect(pendingBadge(page, 'Retry draft')).toBeVisible();
+    await expect(pendingBadge(page, 'notes')).toBeVisible();
+    await pendingBadge(page, 'Retry draft').focus();
+    await expect(page.getByRole('tooltip')).toHaveText(/^Retry in /);
+    expect(commits).toHaveLength(1);
+    expect(files.has('Retry draft.md')).toBe(outcome === 'lose-response');
+
+    await page.clock.fastForward(61_000);
+    await expect(pendingBadge(page, 'Retry draft')).toHaveCount(0);
+    await expect(pendingBadge(page, 'notes')).toHaveCount(0);
+    expect(files.get('Retry draft.md')).toBe('');
+    expect(commits).toHaveLength(outcome === 'reject' ? 2 : 1);
+  });
+}
 
 test('different names for a GitHub folder are resolved without a duplicate', async ({ page }) => {
   const { createHash } = await import('node:crypto');

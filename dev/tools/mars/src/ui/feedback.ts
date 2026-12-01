@@ -9,15 +9,18 @@
 let tip: HTMLDivElement | null = null,
     anchor: HTMLElement | null = null;
 let timer: ReturnType<typeof setTimeout> | undefined;
+let refreshTimer: ReturnType<typeof setInterval> | undefined;
 let describedBy: string | null = null,
     installed = false;
 // Elements whose `title` or `aria-label` becomes a tooltip.
 const ICON_BUTTON =
     '.icon-btn, .su-header-btn, .su-dialog-close, .tree-more, .tree-connection, button[aria-label][title]';
+const REFRESH_MS = 1_000;
 
 /** Removes the tooltip, cancels a pending show, and restores `aria-describedby` on the anchor. */
 export function hideTooltip() {
     clearTimeout(timer);
+    clearInterval(refreshTimer);
     if (anchor) {
         if (describedBy === null) anchor.removeAttribute('aria-describedby');
         else anchor.setAttribute('aria-describedby', describedBy);
@@ -48,10 +51,11 @@ function position() {
 }
 /**
  * Shows a tooltip on `element` at once and replaces a visible one.
+ * A text provider is read on open and once per second while the tooltip is visible.
  * `duration` hides it after that many milliseconds. 0 keeps it until `hideTooltip()`.
  * A detached element has no effect.
  */
-export function showTooltip(element: HTMLElement, content: string, duration = 0) {
+export function showTooltip(element: HTMLElement, content: string | (() => string), duration = 0) {
     if (!element.isConnected) return;
     hideTooltip();
     anchor = element;
@@ -59,7 +63,8 @@ export function showTooltip(element: HTMLElement, content: string, duration = 0)
     tip = document.createElement('div');
     tip.id = 'marsTooltip';
     tip.className = 'su-tooltip';
-    tip.textContent = content;
+    const text = typeof content === 'function' ? content() : content;
+    tip.textContent = text;
     tip.setAttribute('role', 'tooltip');
     tip.setAttribute('popover', 'manual');
     if (element.hasAttribute('data-tooltip-help')) {
@@ -72,11 +77,19 @@ export function showTooltip(element: HTMLElement, content: string, duration = 0)
     // A tooltip that repeats the label is hidden from assistive technology. Other text is linked
     // as a description.
     const label = element.getAttribute('aria-label') ?? element.textContent?.trim() ?? '';
-    if (label.includes(content)) tip.setAttribute('aria-hidden', 'true');
+    if (label.includes(text)) tip.setAttribute('aria-hidden', 'true');
     else element.setAttribute('aria-describedby', `${describedBy ? describedBy + ' ' : ''}${tip.id}`);
     (element.closest('dialog') ?? document.body).append(tip);
     tip.showPopover();
     position();
+    if (typeof content === 'function')
+        refreshTimer = setInterval(() => {
+            if (!tip || !element.isConnected || document.hidden) return hideTooltip();
+            const text = content();
+            if (tip.textContent === text) return;
+            tip.textContent = text;
+            position();
+        }, REFRESH_MS);
     if (duration) timer = setTimeout(hideTooltip, duration);
 }
 /** Shows a short confirmation on the control that copied something. It hides after 1800 ms. */
@@ -97,9 +110,9 @@ function migrate(element: Element) {
  * Installs tooltips for the whole page. Later calls have no effect.
  * It converts current and future icon buttons; a `MutationObserver` watches the body.
  * Delegated listeners show a tooltip after 250 ms of hover or focus. They hide it on leave,
- * Escape, scroll, and page hide.
+ * Escape, scroll, and page hide. `liveText` can supply a text provider for a particular trigger.
  */
-export function installTooltips() {
+export function installTooltips(liveText?: (element: HTMLElement) => (() => string) | undefined) {
     if (installed) return;
     installed = true;
     for (const element of document.querySelectorAll(ICON_BUTTON)) migrate(element);
@@ -124,7 +137,7 @@ export function installTooltips() {
         const element = target(event);
         if (!element || anchor === element) return;
         clearTimeout(timer);
-        timer = setTimeout(() => showTooltip(element, element.dataset.tooltip!), 250);
+        timer = setTimeout(() => showTooltip(element, liveText?.(element) ?? element.dataset.tooltip!), 250);
     };
     const leave = (event: MouseEvent | FocusEvent) => {
         const element = target(event);
