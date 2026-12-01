@@ -8,7 +8,6 @@ import {
   EMAIL,
   ensureUserAndLogin,
   fixEntityTimestamps,
-  fixTrackerResourceRevisions,
   goto,
   highlightOff,
   highlightOn,
@@ -224,8 +223,6 @@ test.describe('Web scraping guide screenshots', () => {
   });
 
   test('Track web page resources', async ({ page }) => {
-    test.setTimeout(120000);
-
     const extractorScript = [
       'export async function execute(page, { previousContent }) {',
       '  // Load built-in utilities for tracking resources.',
@@ -269,6 +266,7 @@ test.describe('Web scraping guide screenshots', () => {
       },
     });
     expect(createResponse.ok()).toBeTruthy();
+    const { id: trackerId } = await createResponse.json();
 
     // Step 2: Reload to see the tracker, open Edit, and screenshot the form with the script.
     await goto(page, '/ws/web_scraping__page');
@@ -296,16 +294,19 @@ test.describe('Web scraping guide screenshots', () => {
     await highlightOn(updateButton);
     await page.screenshot({ path: join(IMG_DIR, 'resources_step3_created.png') });
 
-    // Step 4: Click Update to fetch resources, with route interception for stability.
-    // Fallback mock is used when the server cannot execute the extractor (no browser available).
-    await fixTrackerResourceRevisions(page, [
-      mockResourceRevision([
-        { source: 'https://news.ycombinator.com/hn.js', type: 'Script', size: '6000', diff: '' },
-        { source: 'https://news.ycombinator.com/news.css', type: 'Stylesheet', size: '2000', diff: '' },
-      ]),
+    // Step 4: Show the same resource table on every run. A live scrape can succeed with missing resources.
+    const revision = mockResourceRevision([
+      { source: 'https://news.ycombinator.com/hn.js', type: 'Script', size: '5682' },
+      { source: 'https://news.ycombinator.com/news.css', type: 'Stylesheet', size: '8053' },
     ]);
+    await page.route(`**/api/web_scraping/page_trackers/${trackerId}/_history`, async (route) => {
+      const request = route.request();
+      if (request.method() !== 'POST' || request.postDataJSON()?.refresh !== true) return route.fallback();
+      await route.fulfill({ json: [{ ...revision, trackerId }] });
+    });
     await updateButton.click();
-    await expect(page.getByText('hn.js')).toBeVisible({ timeout: 60000 });
+    await expect(page.getByText('hn.js')).toBeVisible();
+    await expect(page.getByText('news.css')).toBeVisible();
     await page.screenshot({ path: join(IMG_DIR, 'resources_step4_result.png') });
   });
 
@@ -378,9 +379,7 @@ test.describe('Web scraping guide screenshots', () => {
     await highlightOn(updateButton);
     await page.screenshot({ path: join(IMG_DIR, 'filter_step3_created.png') });
 
-    // Step 4: Click Update with mocked response. Unlike HN which has stable resources,
-    // GitHub rebuilds asset bundles with new hash-based filenames on every deploy, making
-    // real fetches produce different screenshots each time.
+    // Step 4: Click Update with a fixed revision. GitHub changes asset filenames on each deploy.
     await page.route('**/api/web_scraping/page_trackers/*/_history', async (route) => {
       const body = route.request().postDataJSON();
       if (!body?.refresh) {

@@ -32,7 +32,7 @@ Paginated entity responses use `{ items, total }`. `pinEntityTimestamps` support
 | Entity timestamps                 | `fixEntityTimestamps` or `pinEntityTimestamps` with `FIXED_ENTITY_TIMESTAMP`. An old date produces absolute dates instead of relative times. |
 | Responder history date/address    | `fixResponderRequestFields`                                                                                                                  |
 | Certificate validity              | `fixCertificateTemplateValidityDates`, preserving the validity duration                                                                      |
-| Tracker revision URLs/sizes/dates | `fixTrackerResourceRevisions`                                                                                                                |
+| Tracker resource history          | Return a fixed revision for the history refresh request.                                                                                     |
 | Tracker execution phase times     | `fixTrackerExecutionLogs`                                                                                                                    |
 | Tracker health dots               | `fixTrackerHealthDots`                                                                                                                       |
 | Home summary                      | Intercept `/api/ui/home/summary` and pin `recentItems` timestamps                                                                            |
