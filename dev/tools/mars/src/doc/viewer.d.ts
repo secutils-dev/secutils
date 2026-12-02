@@ -229,6 +229,8 @@ export function refreshThreads(): void;
 export function renderedSource(): string;
 /** True when the preview shows the current body. False while a render is pending. */
 export function inSync(): boolean;
+/** Renders a pending preview now so callers can use its anchors. Check `inSync()` after it settles. */
+export function renderPreviewNow(): Promise<void>;
 /** The saved comment author name of this browser, or '' when none is saved or storage is unavailable. */
 export function currentAuthor(): string;
 /**

@@ -3,7 +3,7 @@ import { createRequire } from 'node:module';
 import { join, resolve } from 'node:path';
 import { deflateRawSync, inflateRawSync } from 'node:zlib';
 
-import type { Page, Route } from '@playwright/test';
+import type { Locator, Page, Route } from '@playwright/test';
 import { expect } from '@playwright/test';
 
 import { mockWorker } from './_mars_indexing';
@@ -143,6 +143,188 @@ async function importAtInbox(
 }
 
 test.describe('source import', () => {
+  test('the New menu creates and imports at the top level with a folder document open', async ({ page }) => {
+    await boot(page);
+    await importInbox(page);
+    await importAtInbox(page, [
+      {
+        name: 'Selected.md',
+        mimeType: 'text/markdown',
+        buffer: Buffer.from('# Selected\n\nInside the folder.'),
+      },
+    ]);
+    await expect(page.locator('#toast')).toContainText('Imported 1 document');
+    await page.getByRole('button', { name: 'Actions for Import inbox', exact: true }).click();
+    await page.getByRole('menuitem', { name: 'Use as default', exact: true }).click();
+    const selected = page.getByRole('link', { name: 'Selected', exact: true });
+    const openSelected = async () => {
+      await selected.click();
+      await expect(page.locator('#docTitle')).toHaveText('Selected');
+    };
+    await expect(selected.locator('..')).toHaveAttribute('aria-level', '2');
+    const newMenu = page.getByRole('button', { name: 'New document, folder, or import', exact: true });
+
+    await openSelected();
+    await newMenu.click();
+    await page.getByRole('menuitem', { name: 'New folder', exact: true }).click();
+    const name = page.getByRole('textbox', { name: 'Name', exact: true });
+    await name.fill('Top-level folder');
+    await name.press('Enter');
+    await expect(page.getByRole('treeitem', { name: /^Top-level folder/ })).toHaveAttribute('aria-level', '1');
+
+    await openSelected();
+    await newMenu.click();
+    await page.getByRole('menuitem', { name: 'New document', exact: true }).click();
+    await expect(page.getByRole('link', { name: 'Untitled', exact: true }).locator('..')).toHaveAttribute(
+      'aria-level',
+      '1',
+    );
+    await page.getByRole('button', { name: 'Preview', exact: true }).click();
+
+    await openSelected();
+    await newMenu.click();
+    const pending = page.waitForEvent('filechooser');
+    await page.getByRole('menuitem', { name: 'Import files…', exact: true }).click();
+    await (
+      await pending
+    ).setFiles([
+      {
+        name: 'Root import.md',
+        mimeType: 'text/markdown',
+        buffer: Buffer.from('# Root import\n\nThis belongs at the top level.'),
+      },
+    ]);
+    await expect(page.getByRole('link', { name: 'Root import', exact: true }).locator('..')).toHaveAttribute(
+      'aria-level',
+      '1',
+    );
+  });
+
+  test('applying all current review choices completes each revision of a file re-imported into a folder', async ({
+    page,
+  }) => {
+    await boot(page);
+    await importInbox(page);
+    const source = (text: string) => [{ name: 'test.md', mimeType: 'text/markdown', buffer: Buffer.from(text) }];
+    const original = '# Title\n\nSome text\n';
+    const revised = '# Title\n\n@change-before\n\nSome text\n\n@change-after\n';
+    const incoming = '# Title\n\n@change-before\n\nSome text\n';
+    const local = '# Title\n\nSome text\n\n@change-after\n';
+    const review = page.getByRole('dialog', { name: 'Compare changes', exact: true });
+    const compare = page.getByRole('button', { name: 'Compare changes', exact: true });
+    const match = page.getByRole('dialog', { name: 'Is this an updated copy?', exact: true });
+    const update = match.getByRole('button', { name: 'Update document', exact: true });
+    const apply = review.getByRole('button', { name: 'Finish review', exact: true });
+
+    await importAtInbox(page, source(original));
+    await expect(page.locator('#toast')).toContainText('Imported 1 document');
+    await page.getByRole('link', { name: 'test', exact: true }).click();
+    const doc = (await importSnapshot(page)).nodes.find((n) => n.name === 'test')!;
+    await expect(page.locator('#previewArticle')).toContainText('Some text');
+
+    await importAtInbox(page, source(revised));
+    await update.click();
+    await expect(page.locator('#previewArticle')).toContainText('@change-after');
+    await compare.click();
+    await expect(review.getByRole('radio', { name: 'Use current', checked: true })).toHaveCount(2);
+    await expect(apply).toBeEnabled();
+    await apply.click();
+    await expect(review).toBeHidden();
+    await expect(page.locator('#changesBar')).toBeHidden();
+    const first = await importSnapshot(page);
+    expect(first.nodes.find((n) => n.id === doc.id)?.pending).toBeUndefined();
+    expect(first.records[`base:${doc.id}`]).toBeUndefined();
+    expect(first.records[doc.id]).toBe(revised);
+
+    await edit(page, local);
+    await importAtInbox(page, source(incoming));
+    await update.click();
+    const conflict = page.getByRole('dialog', { name: 'Both copies changed', exact: true });
+    await conflict.getByRole('button', { name: 'Review changes', exact: true }).click();
+    await expect(page.locator('#previewArticle')).toContainText('@change-before');
+    await compare.click();
+    await expect(review.getByRole('radio', { name: 'Use current', checked: true })).toHaveCount(2);
+    const hunk = review.getByRole('group', { name: 'Change 1', exact: true });
+    await hunk.getByRole('radio', { name: 'Keep previous' }).check();
+    await hunk.getByRole('radio', { name: 'Use current' }).check();
+    await expect(apply).toBeEnabled();
+    const beforeApply = await importSnapshot(page);
+    await apply.click();
+    await expect(review).toBeHidden();
+    await expect(page.locator('#changesBar')).toBeHidden();
+    const after = await importSnapshot(page);
+    const reviewed = after.nodes.find((n) => n.id === doc.id);
+    expect(reviewed?.pending).toBeUndefined();
+    expect(reviewed?.updatedAt).toBe(beforeApply.nodes.find((n) => n.id === doc.id)?.updatedAt);
+    expect(after.records[`base:${doc.id}`]).toBeUndefined();
+    expect(after.records[`opened:${doc.id}`]).toBe(incoming);
+    expect(after.records[doc.id]).toBe(incoming);
+    await page.reload();
+    await expect(page.locator('#previewArticle')).toContainText('@change-before');
+    await expect(page.locator('#previewArticle')).not.toContainText('@change-after');
+    await expect(page.locator('#changesBar')).toBeHidden();
+
+    const latest = incoming.replace('Some text', 'Updated text');
+    await importAtInbox(page, source(latest));
+    await update.click();
+    await expect(page.locator('#previewArticle')).toContainText('Updated text');
+    await compare.click();
+    await review.getByRole('radio', { name: 'Keep previous' }).check();
+    await apply.click();
+    await expect(review).toBeHidden();
+    await expect(page.locator('#changesBar')).toBeHidden();
+    const kept = await importSnapshot(page);
+    expect(kept.records[doc.id]).toBe(incoming);
+    expect(kept.records[`opened:${doc.id}`]).toBe(latest);
+    expect(kept.records[`base:${doc.id}`]).toBeUndefined();
+  });
+
+  test('long document names wrap in re-import, delete, and export dialogs', async ({ page }) => {
+    await boot(page);
+    await importInbox(page);
+    const name = 'doc_review_ols_cases_counter_proposal'.repeat(3);
+    const source = [
+      {
+        name: `${name}.md`,
+        mimeType: 'text/markdown',
+        buffer: Buffer.from('# Title\n\nSome text\n'),
+      },
+    ];
+    await importAtInbox(page, source);
+    await expect(page.locator('#toast')).toContainText('Imported 1 document');
+    await page.getByRole('link', { name, exact: true }).click();
+    await edit(page, '# Title\n\nSome text\n\nLocal edit\n');
+    await page.setViewportSize({ width: 360, height: 800 });
+
+    const verifyWidth = async (dialog: Locator) => {
+      await expect(dialog).toContainText(name);
+      await expect.poll(() => dialog.evaluate((el) => el.scrollWidth <= el.clientWidth)).toBe(true);
+    };
+    await importAtInbox(page, source);
+    const update = page.getByRole('dialog', { name: 'Is this an updated copy?', exact: true });
+    await verifyWidth(update);
+    await update.getByRole('button', { name: 'Update document', exact: true }).click();
+    await expect(update).toBeHidden();
+    await expect(page.locator('#previewArticle')).toContainText('Local edit');
+
+    const actions = page.getByRole('button', { name: `Actions for ${name}`, exact: true });
+    const sidebar = page.getByRole('button', { name: 'Toggle documents sidebar', exact: true });
+    if ((await sidebar.getAttribute('aria-expanded')) === 'false') await sidebar.click();
+    await actions.click();
+    await page.getByRole('menuitem', { name: 'Delete', exact: true }).click();
+    const deletion = page.getByRole('dialog', { name: `Delete "${name}"?`, exact: true });
+    await verifyWidth(deletion);
+    await expect(deletion.getByRole('button', { name: 'Close', exact: true })).toBeInViewport();
+    await deletion.getByRole('button', { name: 'Cancel', exact: true }).click();
+    await expect(deletion).toBeHidden();
+    if ((await sidebar.getAttribute('aria-expanded')) === 'true') await sidebar.click();
+
+    await page.getByRole('button', { name: 'Export document', exact: true }).click();
+    const download = page.getByRole('dialog', { name: /^Export / });
+    await verifyWidth(download);
+    await expect(download.getByRole('button', { name: 'Close export', exact: true })).toBeInViewport();
+  });
+
   test('batch re-import reuses smart-search vectors and embeds only the changed file', async ({ page, context }) => {
     await mockWorker(context);
     await boot(page);
@@ -510,7 +692,7 @@ test.describe('source import', () => {
     await importAtInbox(page, root, true);
     await expect(page.locator('#toast')).toContainText('Imported 2 documents');
     const inner = (await importSnapshot(page)).nodes.find((n) => n.name === 'Inner')!;
-    // The header menu imports into the folder of the open document.
+    // The header menu offers new copies at the top level even while a nested document is open.
     const importFromHeader = async () => {
       await page.getByRole('button', { name: 'New document, folder, or import', exact: true }).click();
       const pending = page.waitForEvent('filechooser');
@@ -524,7 +706,7 @@ test.describe('source import', () => {
     const before = await importSnapshot(page);
     await importFromHeader();
     await expect(dialog).toContainText('2 of these files were imported into "Import inbox" before.');
-    await expect(dialog).toContainText('add new copies to "Import inbox / Project / Nested"');
+    await expect(dialog).toContainText('add new copies to the top level');
     await dialog.getByRole('button', { name: 'Cancel', exact: true }).click();
     await expect(dialog).toBeHidden();
     expect(await importSnapshot(page)).toEqual(before);
@@ -543,7 +725,8 @@ test.describe('source import', () => {
     await expect(page.locator('#toast')).toContainText('Imported 2 documents');
     after = await importSnapshot(page);
     expect(after.nodes.filter((n) => n.kind === 'doc')).toHaveLength(4);
-    expect(after.nodes.filter((n) => n.importSource?.destinationId === inner.parentId)).toHaveLength(2);
+    expect(after.nodes.filter((n) => n.importSource?.destinationId === null)).toHaveLength(2);
+    expect(after.nodes.some((n) => n.name === 'Project' && n.parentId === null)).toBe(true);
     // The new destination now has its own identities, so no question repeats.
     await importFromHeader();
     await expect(page.locator('#toast')).toContainText('unchanged 2');
@@ -1255,7 +1438,7 @@ test.describe('source import', () => {
       .setInputFiles({ name: 'Reader.html', mimeType: 'text/html', buffer: Buffer.from(exported(BODY)) });
     const match = page.getByRole('dialog', { name: 'Is this an updated copy?', exact: true });
     await expect(match).toBeVisible();
-    await match.getByRole('button', { name: 'Update "Reader"', exact: true }).click();
+    await match.getByRole('button', { name: 'Update document', exact: true }).click();
     await expect(page.locator('#toast')).toContainText('already up to date');
     expect((await stored(page)).docs.map((doc) => doc.id)).toEqual([original.id]);
   });

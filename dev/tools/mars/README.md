@@ -50,8 +50,9 @@ Link-click, file-download, form, and hash-route tracking are off. The tracker ha
 ### Documents and folders
 
 - **Open** a file, drop it on the page, paste Markdown, or use **Load URL**. The browser fetches a URL directly, without a proxy.
-- New files, links, and URLs go to the default folder. The folder action **Use as default** changes it. A star marks the default folder.
-- Each folder menu offers **Import files…** and **Import a folder…**, including nested folders. These actions import into that folder.
+- Use **+** at the top of the Documents sidebar to create or import at the top level.
+- To create or import inside a folder, use that folder’s menu. This also works for nested folders.
+- The default folder receives files you open, shared links, and URLs you load. Use **Use as default** in a folder menu to change it. A star marks the default folder.
 - Local files use their filenames without source extensions as document names, not their frontmatter titles or headings.
   Folder and ZIP imports preserve the subfolder structure. Duplicate names receive a numeric suffix.
 - Re-import into the same destination to update existing files. MARS matches complete relative paths, including extensions and case.
@@ -91,6 +92,10 @@ An HTML file that MARS exported with embedded source opens as editable Markdown.
 - Double-click a block in Preview to edit only that block. **Source** opens the full Markdown editor.
 - The selection toolbar applies bold, italic, strikethrough, highlight, and inline code. `Ctrl/Cmd+Z` reverts an edit.
 - When a document comes back with new text, **Review changes** marks added and edited blocks until you click **Mark reviewed**.
+- To restore parts of your earlier copy, open **Compare changes** in the review bar. Select **Keep previous** for each section you want back.
+  Click **Finish review** to save your choices and mark the document as reviewed.
+  If all sections use **Use current**, **Finish review** keeps the document as it is.
+  The received copy remains the source for **Show changes since opened**. Review threads stay in the document.
 - **Share > Copy for agent** gives an AI agent the file name, the open threads, and the reply steps.
 
 ### Share

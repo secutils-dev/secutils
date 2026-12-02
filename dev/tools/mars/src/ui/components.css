@@ -211,7 +211,6 @@ body.sb-collapsed .mars-sidebar { display: none; }
 .tree-connection[data-phase="working"] svg { animation: sync-turn 1s linear infinite; }
 @keyframes sync-turn { to { transform: rotate(360deg); } }
 @media (prefers-reduced-motion: reduce) { .tree-connection[data-phase="working"] svg { animation: none; } }
-.sync-dialog .su-dialog-header { gap: 8px; }
 .sync-dialog .su-dialog-header h2 { flex: 1; }
 .sync-header-settings:not([hidden]) + .su-dialog-close { position: relative; margin-inline-start: 8px; }
 .sync-header-settings:not([hidden]) + .su-dialog-close::before { content: ''; position: absolute; inset-block: 0; inset-inline-start: -8px; border-inline-start: 1px solid var(--border); pointer-events: none; }
@@ -223,7 +222,6 @@ body.sb-collapsed .mars-sidebar { display: none; }
 .sync-dialog:has(.sync-status) .mars-modal-foot { flex-wrap: nowrap; }
 #githubImportDialog .mars-modal-foot { flex-wrap: wrap; }
 .sync-dialog[data-inherited-context] .mars-modal-foot { flex-wrap: wrap; }
-.sync-dialog[data-inherited-context] p { overflow-wrap: anywhere; }
 @media (max-width: 480px) { .sync-dialog:has(.sync-status) .mars-modal-foot .btn { font-size: 12px; padding-inline: 8px; white-space: nowrap; } }
 /* The extra Back control must not push a long action beyond a narrow, zoomed dialog. */
 .sync-dialog[data-inherited-context] .mars-modal-foot .btn { max-inline-size: 100%; min-block-size: 32px; block-size: auto; white-space: normal; }
@@ -278,8 +276,7 @@ fieldset.github-fields { border: 0; margin: 0; padding: 0; min-inline-size: 0; }
 }
 .mars-review-workspace[open] { display: flex; flex-direction: column; }
 .mars-review-workspace::backdrop { overflow: hidden; overscroll-behavior: contain; }
-.mars-review-workspace .su-dialog-header { gap: 8px; padding: 12px 16px; }
-.mars-review-workspace .su-dialog-close { flex: none; }
+.mars-review-workspace .su-dialog-header { padding: 12px 16px; }
 .mars-review-toolbar { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 12px; padding: 0 16px 8px; border-bottom: 1px solid var(--border); }
 .mars-review-controls { display: flex; flex-wrap: wrap; align-items: center; gap: 2px; margin-inline-start: auto; }
 .mars-review-status { margin: 0 6px 0 0; color: var(--text-muted); font-size: .85rem; }
@@ -300,6 +297,14 @@ fieldset.github-fields { border: 0; margin: 0; padding: 0; min-inline-size: 0; }
 .mars-review-row.is-changed .mars-review-cell:last-child { background: color-mix(in srgb, #39a87a 19%, transparent); }
 .mars-review-row mark { color: inherit; background: color-mix(in srgb, #ebbc50 37%, transparent); }
 .mars-review-hunk.is-current { outline: 1px solid var(--accent); outline-offset: -1px; }
+.mars-review-choice { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); min-inline-size: 0; border: 0; padding: 0; margin: 0; }
+.mars-review-option { display: flex; align-items: center; gap: 6px; min-block-size: 32px; padding: 4px 8px; background: var(--surface-hover); cursor: pointer; }
+.mars-review-option + .mars-review-option { border-inline-start: 1px solid var(--border); }
+.mars-review-option:has(input:checked) { background: var(--brand-select); }
+.mars-review-option input { margin: 0; accent-color: var(--brand); }
+.mars-review-help { margin: 0; padding: 8px 16px; color: var(--text-muted); font-size: .85rem; }
+.mars-review-workspace .mars-modal-foot { padding: 12px 16px; }
+@media (pointer: coarse) { .mars-review-option { min-block-size: 48px; } }
 .mars-review-gap summary { padding: 6px 12px; color: var(--text-muted); cursor: pointer; border-block: 1px solid var(--border); }
 .mars-merge-workspace { width: min(97dvw, 100rem); height: min(90dvh, 62rem); }
 .mars-merge-description { display: flex; flex-wrap: wrap; gap: 4px 12px; align-items: baseline; overflow-wrap: anywhere; }
@@ -316,7 +321,6 @@ fieldset.github-fields { border: 0; margin: 0; padding: 0; min-inline-size: 0; }
 .mars-merge-editor .cm-content { color: var(--text); }
 .mars-merge-highlight { background: color-mix(in srgb, var(--eui-warning) 23%, transparent); }
 .mars-merge-highlight.is-active { background: color-mix(in srgb, var(--eui-warning) 38%, transparent); outline: 1px solid var(--eui-warning); }
-.mars-merge-workspace .mars-modal-foot { padding: 12px 16px; }
 .mars-review-workspace > .sync-error { margin-inline: 12px; }
 @media (max-width: 640px) {
     .mars-review-merge { grid-template-columns: repeat(2, minmax(0, 1fr)); grid-template-rows: minmax(0, 1fr) minmax(0, 1fr); }

@@ -191,7 +191,7 @@ export async function decideImport(plans: ImportPlan[], input: InputOperation) {
         title: 'Review imported files',
         signal: input.signal,
         html: `<p>Choose what to do with ${questions.length} existing document${questions.length === 1 ? '' : 's'}. Other files will be added or updated automatically.</p>
-            <p id="importChoiceHelp">Copies leave existing documents unchanged. Keep my text merges comments only. Review changes takes the incoming text, merges comments, and keeps the previous text until Mark reviewed. No missing files are deleted.</p>
+            <p id="importChoiceHelp">Copies leave existing documents unchanged. Keep my text merges comments only. Review changes takes the incoming text and merges comments. Use Compare changes to keep parts of your version. No missing files are deleted.</p>
             <label class="field-label" for="importAllChoices">For all listed files</label><select class="select" id="importAllChoices" aria-describedby="importChoiceHelp">${options}</select>
             <div class="import-decisions">${questions
                 .map(
@@ -252,7 +252,11 @@ export async function updateImport(plan: ImportPlan, input: InputOperation): Pro
     }
     if (node.connection && text !== match.text) {
         // A refused connected edit must not bypass its grant or signed-author checks.
-        await sync.snapshot(node, text, { expected: match, text: item.text, source, check: () => input.check() });
+        await sync.snapshot(node, text, {
+            expected: match,
+            imported: { text: item.text, source },
+            check: () => input.check(),
+        });
         input.check();
         const committed = await db.getDocument(node.id);
         if (!committed) throw new db.ReplicaConflict('missing-node');

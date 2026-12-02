@@ -1068,6 +1068,113 @@ test.describe(`${tool.name} (${tool.path})`, () => {
     await expect(page.locator('.cm-new')).toHaveCount(0);
   });
 
+  test('review markers: keep selected local sections while accepting the other incoming changes', async ({ page }) => {
+    const origin = 'file:/tmp/review-choices.md';
+    const original = '# Plan\n\nOriginal first.\n\nKeep this separator.\n\nMy second.\n\nKeep the closing.\n';
+    const local = original.replace('Original first.', 'My first.');
+    const incoming = original
+      .replace('Original first.\n\n', '')
+      .replace('My second.', 'Incoming second.')
+      .concat('\nNew last line without a newline');
+    const thread = {
+      id: 'choices',
+      quote: 'My second.',
+      comments: [{ id: 'reply', body: 'Keep this reply.' }],
+    };
+    await page.goto(fileLink(original + threadsBlock([thread]), origin));
+    await expect(page.locator('#previewArticle')).toContainText('Original first.');
+    await editSource(page, local);
+    await page.goto(fileLink(incoming + threadsBlock([thread]), origin));
+    await page.getByRole('button', { name: 'Review changes', exact: true }).click();
+    await expect(page.locator('#previewArticle')).toContainText('Incoming second.');
+
+    const compare = page.getByRole('button', { name: 'Compare changes' });
+    await compare.click();
+    const dialog = page.getByRole('dialog', { name: 'Compare changes' });
+    const keep = dialog.getByRole('group', { name: 'Change 1', exact: true });
+    const apply = dialog.getByRole('button', { name: 'Finish review' });
+    await expect(dialog.getByRole('radio', { name: 'Use current' })).toHaveCount(3);
+    await expect(apply).toBeEnabled();
+    await keep.getByRole('radio', { name: 'Use current' }).press('ArrowLeft');
+    await expect(keep.getByRole('radio', { name: 'Keep previous' })).toBeChecked();
+    await page.keyboard.press('Escape');
+    await expect(dialog).toBeHidden();
+    await expect(page.locator('#previewArticle')).not.toContainText('My first.');
+
+    await compare.click();
+    await expect(keep.getByRole('radio', { name: 'Use current' })).toBeChecked();
+    await keep.getByRole('radio', { name: 'Keep previous' }).check();
+    await apply.click();
+    await expect(dialog).toBeHidden();
+    await expect(page.locator('#previewArticle')).toContainText('My first.');
+    await expect(page.locator('#previewArticle')).toContainText('Incoming second.');
+    await expect(page.locator('#previewArticle')).not.toContainText('My second.');
+    await expect(page.locator('#previewArticle')).toContainText('New last line without a newline');
+    const card = page.locator('.cm-card');
+    await expect(card).toContainText('Keep this reply.');
+    await expect(card.locator('.cm-quote')).toContainText('Incoming');
+    await expect(page.locator('#changesBar')).toBeHidden();
+    await page.reload();
+    await expect(page.locator('#changesBar')).toBeHidden();
+    await expect(page.locator('#previewArticle')).toContainText('My first.');
+    await expect(card).not.toHaveClass(/orphan/);
+    await expect(card).toContainText('Keep this reply.');
+
+    await page.goto(fileLink(incoming + threadsBlock([thread]), origin));
+    await expect(page.locator('#toast')).toContainText("its source hasn't changed");
+    await expect(page.locator('#previewArticle')).toContainText('My first.');
+    await expect(docRows(page)).toHaveCount(1);
+  });
+
+  test('review markers: insertions around an unterminated last line can be picked separately', async ({ page }) => {
+    const origin = 'file:/tmp/review-eof.md';
+    await page.goto(fileLink('# Title\n\nSome text', origin));
+    const preview = page.locator('#previewArticle');
+    await expect(preview).toContainText('Some text');
+    await page.goto(fileLink('# Title\n\n@text-text\n\nSome text\n\n@after-text', origin));
+    await expect(page.locator('#changesLabel')).toHaveText('2 new changes');
+    await page.getByRole('button', { name: 'Compare changes' }).click();
+    const review = page.getByRole('dialog', { name: 'Compare changes' });
+    await expect(review.getByRole('status')).toHaveText('Change 1 of 2');
+    const first = review.getByRole('group', { name: 'Change 1', exact: true });
+    const second = review.getByRole('group', { name: 'Change 2', exact: true });
+    await expect(first.getByRole('radio', { name: 'Use current' })).toBeChecked();
+    await second.getByRole('radio', { name: 'Keep previous' }).check();
+    await review.getByRole('button', { name: 'Finish review' }).click();
+    await expect(review).toBeHidden();
+    await expect(page.locator('#changesBar')).toBeHidden();
+    await page.reload();
+    await expect(preview).toContainText('@text-text');
+    await expect(preview).toContainText('Some text');
+    await expect(preview).not.toContainText('@after-text');
+  });
+
+  test('review markers: stale choices cannot overwrite an edit from another tab', async ({ page, context }) => {
+    const origin = 'file:/tmp/stale-review-choices.md';
+    await page.goto(fileLink('# Stale\n\nPrevious text.\n', origin));
+    await expect(page.locator('#previewArticle')).toContainText('Previous text.');
+    await page.goto(fileLink('# Stale\n\nIncoming text.\n', origin));
+    await page.getByRole('button', { name: 'Compare changes' }).click();
+    const dialog = page.getByRole('dialog', { name: 'Compare changes' });
+    await expect(dialog.getByRole('radio', { name: 'Use current' })).toBeChecked();
+
+    const other = await context.newPage();
+    await other.goto(page.url());
+    await expect(other.locator('#previewArticle')).toContainText('Incoming text.');
+    await editSource(other, '# Stale\n\nEdited in another tab.\n');
+    await expect(page.locator('#previewArticle')).toContainText('Edited in another tab.');
+    await dialog.getByRole('button', { name: 'Finish review' }).click();
+    const stale = dialog.getByRole('alert');
+    await expect(stale).toHaveText('This review changed. Close the comparison and open it again.');
+    await expect(page.locator('#changesBar')).toBeVisible();
+    await dialog.getByRole('radio', { name: 'Keep previous' }).check();
+    await dialog.getByRole('button', { name: 'Finish review' }).click();
+    await expect(stale).toHaveText('This review changed. Close the comparison and open it again.');
+    await page.keyboard.press('Escape');
+    await page.reload();
+    await expect(page.locator('#previewArticle')).toContainText('Edited in another tab.');
+  });
+
   test('Copy for agent hands over the file, the open threads, and the reply steps', async ({ page, context }) => {
     await context.grantPermissions(['clipboard-read', 'clipboard-write']);
     const open = {
@@ -1105,7 +1212,7 @@ test.describe(`${tool.name} (${tool.path})`, () => {
       buffer: Buffer.from(planWith('Fourth point, second draft.')),
     });
     await expect(page.getByRole('heading', { name: 'Is this an updated copy?' })).toBeVisible();
-    await page.getByRole('button', { name: 'Update "test v1"' }).click();
+    await page.getByRole('button', { name: 'Update document' }).click();
     await expect(page.locator('#toast')).toContainText('showing what changed');
     await expect(page.locator('#changesLabel')).toHaveText('1 new change');
     await expect(docRows(page)).toHaveCount(1);
@@ -1113,7 +1220,7 @@ test.describe(`${tool.name} (${tool.path})`, () => {
     // The file moved: confirm once, then its new path matches directly.
     const moved = 'file:/tmp/dl/tests/test.md';
     await page.goto(fileLink(planWith('Fourth point, third draft.'), moved, 'test'));
-    await page.getByRole('button', { name: 'Update "test v1"' }).click();
+    await page.getByRole('button', { name: 'Update document' }).click();
     await expect(page.locator('#previewArticle')).toContainText('third draft');
     await page.goto(fileLink(planWith('Fourth point, final.'), moved, 'test'));
     await expect(page.locator('#toast')).toContainText('Updated "test v1"');

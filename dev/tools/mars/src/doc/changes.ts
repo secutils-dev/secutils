@@ -3,8 +3,9 @@
 // - `opened`: the source text as MARS last received it, shown on request ("since opened").
 //
 // This module owns the changes bar, the block and word marks in the preview, and the "before"
-// popover. Its thread hooks keep a comment attached after its quote changed. It reads the baselines
-// and never writes them: `app.rebase` stores the review baseline and `app.markReviewed` deletes it.
+// popover. Its thread hooks keep a comment attached after its quote changed. Source choices become
+// local edits and leave the baselines alone: `app.rebase` stores the review baseline and
+// `app.markReviewed` deletes it.
 // A baseline is document text from another person. Its HTML reaches the page only through the
 // preview HTML policy (see `baselineRenderer`). Marks are valid only while the preview is in sync
 // with the source (`viewer.inSync`).
@@ -63,6 +64,8 @@ let wanted: string | null = null;
 let base: Base | null = null;
 // The document whose "since opened" view the reader asked for.
 let sinceOpened: string | null = null;
+// Finishing from the comparison owns the acknowledgement even if all sections match the old text.
+let finishingReview: string | null = null;
 let changes: Change[] = [];
 // Index into `changes` of the change that Previous and Next selected, or -1.
 let focused = -1;
@@ -210,7 +213,14 @@ function apply(fromRender = false) {
         }
     }
     newCount = viewer.currentThreads().reduce((n, t) => n + t.comments.filter(isNew).length, 0);
-    if (fromRender && base.mode === 'review' && !changes.length && !newCount) {
+    if (
+        fromRender &&
+        base.mode === 'review' &&
+        finishingReview !== base.id &&
+        !changes.length &&
+        !newCount &&
+        app.bodyOf(base.source) === app.bodyOf(viewer.currentText())
+    ) {
         const id = base.id;
         base = null;
         app.markReviewed(id);
@@ -293,7 +303,7 @@ function renderBar() {
     const replies = newCount ? ` · ${newCount} new repl${newCount === 1 ? 'y' : 'ies'}` : '';
     label.textContent = c
         ? `${KIND[c.kind]} · ${focused + 1} of ${changes.length}${replies}`
-        : `${changes.length ? count : 'No text changes'}${opened ? ' since opened' : ''}${replies}`;
+        : `${changes.length ? count : opened ? 'No text changes' : 'No preview changes'}${opened ? ' since opened' : ''}${replies}`;
     prevBtn.disabled = nextBtn.disabled = !changes.length;
     doneBtn.hidden = base!.mode !== 'review';
     closeBtn.hidden = base!.mode !== 'opened';
@@ -351,14 +361,17 @@ function showBefore(trigger: HTMLButtonElement, old: number[]) {
  * Ends the pending review of the open document. A thread that followed its quote into an edited
  * block is quoted again from that block first, so it stays attached without the baseline.
  */
-async function markReviewed() {
-    const id = app.state.currentId;
-    if (!id || base?.mode !== 'review') return;
+async function markReviewed(id = app.state.currentId, check?: () => void) {
+    if (!id || id !== app.state.currentId || base?.id !== id || base.mode !== 'review') return;
     hideTooltip();
     const requotes = [...followed]
         .filter(([, c]) => c?.el.isConnected)
         .map(([tid, c]): [string, Range] => [tid, followRange(c!)]);
-    if (requotes.length) viewer.requote(requotes);
+    if (requotes.length) {
+        viewer.requote(requotes);
+        await viewer.flush();
+    }
+    check?.();
     await app.markReviewed(id);
     viewer.toast('Marked as reviewed');
 }
@@ -366,17 +379,42 @@ async function markReviewed() {
 prevBtn.addEventListener('click', () => go(-1));
 nextBtn.addEventListener('click', () => go(1));
 $('changesCompare').addEventListener('click', () => {
-    if (base && base.id === app.state.currentId) {
-        hideTooltip();
-        openSourceReview(
-            app.current()?.name ?? 'Document',
-            base.mode === 'opened' ? 'As opened' : 'Before your last review',
-            base.source,
-            viewer.currentText(),
-        );
-    }
+    if (!base || base.id !== app.state.currentId) return;
+    hideTooltip();
+    const { id, source, mode } = base;
+    const currentText = viewer.currentText();
+    openSourceReview(
+        app.current()?.name ?? 'Document',
+        mode === 'opened' ? 'As opened' : 'Before your last review',
+        source,
+        currentText,
+        'Current',
+        mode === 'review' && app.canPickReviewChanges()
+            ? async (text) => {
+                  const expectedBody = app.bodyOf(text);
+                  const check = () => {
+                      if (
+                          app.state.currentId !== id ||
+                          !viewer.inSync() ||
+                          app.bodyOf(viewer.currentText()) !== expectedBody ||
+                          (app.current()?.pending && base?.source !== source)
+                      )
+                          throw new Error('This review changed. Close the comparison and open it again.');
+                  };
+                  finishingReview = id;
+                  try {
+                      await app.applyReviewChoices(id, source, currentText, text);
+                      await viewer.renderPreviewNow();
+                      check();
+                      await markReviewed(id, check);
+                  } finally {
+                      finishingReview = null;
+                  }
+              }
+            : undefined,
+    );
 });
-doneBtn.addEventListener('click', markReviewed);
+doneBtn.addEventListener('click', () => markReviewed());
 closeBtn.addEventListener('click', () => setSinceOpened(false));
 swapBtn.addEventListener('click', () => setSinceOpened(base?.mode !== 'opened'));
 openedBtn.addEventListener('click', () => {

@@ -5,6 +5,7 @@ import { diffArrays } from 'diff';
 
 // The review UI runs synchronously. Fall back to one changed span if the exact diff is too costly.
 const DIFF_OPTIONS = { timeout: 24, maxEditLength: 1024 };
+const LINE_END = /(?:\r\n?|\n)$/;
 /**
  * Token limit for each side of a word comparison.
  */
@@ -14,12 +15,13 @@ const MAX_WORDS = 2000;
  * Unchanged token pairs in order. Keep the common prefix and suffix even if the middle exceeds
  * the diff budget.
  */
-function commonPairs(a: string[], b: string[]): [number, number][] {
+function commonPairs(a: string[], b: string[], comparator?: (a: string, b: string) => boolean): [number, number][] {
+    const same = comparator ?? ((a, b) => a === b);
     let start = 0;
-    while (start < a.length && start < b.length && a[start] === b[start]) start++;
+    while (start < a.length && start < b.length && same(a[start], b[start])) start++;
     let endA = a.length,
         endB = b.length;
-    while (endA > start && endB > start && a[endA - 1] === b[endB - 1]) {
+    while (endA > start && endB > start && same(a[endA - 1], b[endB - 1])) {
         endA--;
         endB--;
     }
@@ -28,8 +30,10 @@ function commonPairs(a: string[], b: string[]): [number, number][] {
     if (endA > start && endB > start) {
         let i = start,
             j = start;
-        for (const { added, removed, count } of diffArrays(a.slice(start, endA), b.slice(start, endB), DIFF_OPTIONS) ??
-            []) {
+        for (const { added, removed, count } of diffArrays(a.slice(start, endA), b.slice(start, endB), {
+            ...DIFF_OPTIONS,
+            comparator,
+        }) ?? []) {
             if (added) j += count;
             else if (removed) i += count;
             else for (let k = 0; k < count; k++) pairs.push([i++, j++]);
@@ -50,17 +54,54 @@ export interface TextEdit {
     next: number;
 }
 
-/** Convert two exact token streams into bounded base-coordinate replacements. */
-export function textEdits(base: string[], changed: string[]): TextEdit[] {
+/**
+ * Convert two exact token streams into bounded base-coordinate replacements. In a source review,
+ * an unterminated last line can anchor the comparison when that line moves away from the end.
+ */
+export function textEdits(base: string[], changed: string[], { alignMovedLastLine = false } = {}): TextEdit[] {
+    const sameLine = (a: string, b: string) =>
+        a === b || a.replace(LINE_END, '') === b || a === b.replace(LINE_END, '');
+    const pairs = commonPairs(base, changed, alignMovedLastLine ? sameLine : undefined);
     const result: TextEdit[] = [];
     let start = 0,
         next = 0;
-    for (const [a, b] of [...commonPairs(base, changed), [base.length, changed.length]]) {
+    for (const [a, b] of [...pairs, [base.length, changed.length]]) {
+        // If the line stays last on both sides, a change to its terminator is still an edit.
+        if (a === base.length - 1 && b === changed.length - 1 && base[a] !== changed[b]) continue;
         if (a > start || b > next) result.push({ start, end: a, replacement: changed.slice(next, b), next });
         start = a + 1;
         next = b + 1;
     }
     return result;
+}
+
+/**
+ * Restore selected edits from the previous source. If an unchanged line moves across EOF,
+ * use the separator of the side that supplies the text after it, or the end of the document.
+ */
+export function applyReviewLineChoices(
+    base: string[],
+    changed: string[],
+    edits: TextEdit[],
+    keepPrevious: Set<number>,
+) {
+    const ending = (line?: string) => line?.match(LINE_END)?.[0] ?? '';
+    const result: string[] = [];
+    let next = 0;
+    for (const index of [...keepPrevious].sort((a, b) => a - b)) {
+        const edit = edits[index];
+        const current = changed.slice(next, edit.next).join('');
+        const previous = base.slice(edit.start, edit.end).join('');
+        // A current EOF line can move back into the middle when restoring the previous suffix.
+        result.push(current, current && previous && !ending(current) ? ending(base[edit.start - 1]) : '', previous);
+        next = edit.next + edit.replacement.length;
+    }
+    const text = result.join('') + changed.slice(next).join('');
+    const last = edits.at(-1);
+    // Removing the current suffix may leave a formerly unterminated line at EOF again.
+    if (text && last && keepPrevious.has(edits.length - 1) && last.end === base.length && next === changed.length)
+        return text.replace(LINE_END, '') + ending(base.at(-1));
+    return text;
 }
 
 /**

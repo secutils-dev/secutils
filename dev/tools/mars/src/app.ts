@@ -23,7 +23,7 @@ import {
 import { openThreads } from './share/merge.ts';
 import { githubRoot } from './github/binding.ts';
 import { visibleGitHubNodes } from './github/exclusions.ts';
-import { githubSaved } from './github/workspace.ts';
+import { githubReadOnly, githubSaved } from './github/workspace.ts';
 import { sourceBody } from './share/reconcile.ts';
 import { $ } from './ui/ui.ts';
 import * as viewer from './doc/viewer.js';
@@ -338,6 +338,69 @@ export async function markReviewed(id: string) {
     emit();
 }
 
+/** True when the current pending review permits editing the stored document body. */
+export function canPickReviewChanges(n = current()) {
+    return (
+        !!n?.pending &&
+        !n.githubFile?.conflict &&
+        !githubReadOnly(n) &&
+        (!n.connection || (n.connection.phase !== 'ended' && ['owner', 'edit'].includes(n.connection.permission)))
+    );
+}
+
+/**
+ * Verifies the current review snapshot and saves any chosen text as a local edit. Keeps the received
+ * source and the review baseline. Rejects if the document, review, or edit access changed.
+ */
+export async function applyReviewChoices(id: string, reviewBase: string, shown: string, text: string) {
+    const stale = () => new Error('This review changed. Close the comparison and open it again.');
+    const check = () => {
+        const n = current();
+        if (n?.id !== id || !canPickReviewChanges(n) || viewer.currentText() !== shown) throw stale();
+        if (viewer.isEditing() || viewer.hasConnectionDraftConflict() || !viewer.canPublishConnection())
+            throw new Error('Finish the open edit before applying these choices.');
+    };
+    await viewer.flush();
+    await serializePersistence(async () => {
+        check();
+        const [stored, opened, baseline] = await Promise.all([
+            db.getDocument(id),
+            db.getSide('opened', id),
+            db.getSide('base', id),
+        ]);
+        if (!stored || stored.text !== shown || baseline !== reviewBase || !canPickReviewChanges(stored.node))
+            throw stale();
+        check();
+        // Accepting the current text does not create an edit or change its timestamp.
+        if (text === shown) return;
+        const expected = { ...stored, opened, reviewBase };
+        try {
+            if (stored.node.connection) {
+                await sync.snapshot(stored.node, text, { expected, check });
+                return;
+            }
+            const edit = {
+                updatedAt: now(),
+                threads: openThreads(text),
+                size: textBytes(text),
+                ...(stored.node.handle ? { dirty: true } : {}),
+            };
+            const updated = { ...stored.node, ...edit };
+            await db.putNodes([updated], { [id]: text }, { expected: [expected] });
+            const visible = node(id);
+            if (visible) Object.assign(visible, edit);
+            if (visible && id === state.currentId) await reopen(visible, shown);
+            if (updated.syncPending)
+                noteSyncEdit(personalScheduleKey(updated.syncPending.collection, updated.syncPending.member));
+            githubSaved(updated);
+            emit();
+        } catch (reason) {
+            if (reason instanceof db.ReplicaConflict) throw stale();
+            throw reason;
+        }
+    });
+}
+
 /**
  * Detaches a document from its source: no linked file, no source text, no pending review,
  * and a fresh origin, as if it had been written in MARS. The open document reloads in the viewer.
@@ -468,9 +531,10 @@ export async function reloadFromDisk(id: string) {
 }
 
 /** Loads the stored text into the viewer again, when `n` is still the open document. */
-async function reopen(n: TreeNode) {
+async function reopen(n: TreeNode, expectedText?: string) {
     const text = (await db.getText(n.id)) ?? '';
     if (state.currentId !== n.id || !node(n.id)) return;
+    if (expectedText !== undefined && (!viewer.canApplyConnection() || viewer.currentText() !== expectedText)) return;
     viewer.openDocument({
         text,
         name: n.name,

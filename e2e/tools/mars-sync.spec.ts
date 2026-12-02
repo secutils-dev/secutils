@@ -165,6 +165,39 @@ async function sourceText(page: Page, text: string, action: 'replace' | 'prepend
 }
 
 test.describe('sync protocol', () => {
+  test('review choices reach paired devices as edits to the received body', async ({ browser, page: owner }) => {
+    test.setTimeout(60000);
+    const context = await browser.newContext();
+    const peer = await context.newPage();
+    try {
+      const previous = '# Compare\n\nEarlier first.\n\nSeparator.\n\nEarlier second.';
+      await syncedDocument(owner, 'Compare', previous);
+      await pair(owner, peer, 'Compare');
+      await expect(peer.locator('#previewArticle')).toContainText('Earlier second.', { timeout: 15000 });
+      await sourceText(owner, previous.replaceAll('Earlier', 'Incoming'));
+      await expect(peer.locator('#previewArticle')).toContainText('Incoming second.', { timeout: 15000 });
+      await peer.getByRole('button', { name: 'Compare changes' }).click();
+      const comparison = peer.getByRole('dialog', { name: 'Compare changes' });
+      await comparison
+        .getByRole('group', { name: 'Change 1', exact: true })
+        .getByRole('radio', { name: 'Keep previous' })
+        .check();
+      await comparison.getByRole('button', { name: 'Finish review' }).click();
+      await expect(comparison).toBeHidden();
+      for (const page of [owner, peer]) {
+        await expect(page.locator('#previewArticle')).toContainText('Earlier first.', { timeout: 15000 });
+        await expect(page.locator('#previewArticle')).toContainText('Incoming second.');
+      }
+      await expect(peer.locator('#changesBar')).toBeHidden();
+      await peer.reload();
+      await expect(peer.locator('#changesBar')).toBeHidden();
+      await expect(peer.locator('#previewArticle')).toContainText('Earlier first.');
+      await expect(peer.locator('#previewArticle')).toContainText('Incoming second.');
+    } finally {
+      await context.close();
+    }
+  });
+
   test('folder and document rename Undo reaches paired devices without replacing text', async ({ browser }) => {
     test.setTimeout(90000);
     const a = await browser.newContext(),
@@ -1337,7 +1370,7 @@ test.describe('sync protocol', () => {
         await owner
           .locator('#fileInput')
           .setInputFiles({ name: 'Reopen.md', mimeType: 'text/markdown', buffer: Buffer.from(text) });
-        await owner.getByRole('button', { name: 'Update "Reopen"', exact: true }).click();
+        await owner.getByRole('button', { name: 'Update document', exact: true }).click();
       };
       await reopen(source('Reopened body.'));
       await expect(peer.locator('#previewArticle')).toContainText('Reopened body.', { timeout: 15000 });
@@ -2319,7 +2352,7 @@ test.describe('sync protocol', () => {
       await peer.getByRole('textbox', { name: 'Reply', exact: true }).fill('Peer reply');
       await peer.getByRole('button', { name: 'Reply', exact: true }).click();
       await expect(owner.locator('#commentsRail')).toContainText('Peer reply', { timeout: 15000 });
-      await peer.getByRole('button', { name: 'New document, folder, or import' }).click();
+      await peer.getByRole('button', { name: 'Actions for Root', exact: true }).click();
       await peer.getByRole('menuitem', { name: 'New document', exact: true }).click();
       await expect(peer.getByRole('button', { name: 'Source', exact: true })).toHaveAttribute('aria-pressed', 'true');
       await peer.waitForFunction(() => !!(window as unknown as { __suEditorAPI?: unknown }).__suEditorAPI);

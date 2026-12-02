@@ -1,10 +1,11 @@
 // Native dialog shared by source review and GitHub conflict resolution. Source is always text.
-import { diffWords, sourceLines, textEdits } from './diff.ts';
+import { applyReviewLineChoices, diffWords, sourceLines, textEdits } from './diff.ts';
 import type { MergePart } from '../github/merge.ts';
 import { createMergeEditor } from './editor.js';
 import { hideTooltip } from '../ui/feedback.ts';
 import { icon } from '../ui/icons.ts';
 import { dialogCloseButton } from '../ui/ui.ts';
+import { splitComments } from '../share/merge.ts';
 
 const tag = <K extends keyof HTMLElementTagNameMap>(name: K, value = '', className = '') => {
     const node = document.createElement(name);
@@ -75,27 +76,70 @@ function sourceCell(value: string | undefined, line: number, opposite?: string) 
     return cell;
 }
 
-/** Open an aligned before/after source comparison. The existing preview marks remain independent. */
+/** Open an aligned source comparison. With `apply`, selected previous hunks replace current text, leaving review threads intact. */
 export function openSourceReview(
     title: string,
     beforeLabel: string,
     before: string,
     after: string,
     afterLabel = 'Current',
+    apply?: (text: string) => Promise<void>,
 ) {
     const view = workspace('Compare changes');
     if (!view) return;
-    const { dialog, controls, status } = view;
+    const { dialog, controls, status, footer } = view;
     const headings = tag('div', '', 'mars-review-column-headings');
     headings.append(tag('strong', beforeLabel), tag('strong', afterLabel));
     const body = tag('div', '', 'mars-review-diff');
     body.tabIndex = 0;
     body.setAttribute('role', 'region');
     body.setAttribute('aria-label', 'Aligned before and current source');
-    const a = sourceLines(before),
-        b = sourceLines(after),
-        edits = textEdits(a, b);
+    // Review threads have their own merge and review controls. Retain the current block verbatim.
+    const beforeBody = apply ? splitComments(before).body : before;
+    const afterBody = apply ? splitComments(after).body : after;
+    const a = sourceLines(beforeBody),
+        b = sourceLines(afterBody),
+        edits = textEdits(a, b, { alignMovedLastLine: true });
     const targets: HTMLElement[] = [];
+    const keepPrevious = new Set<number>();
+    const choices: HTMLFieldSetElement[] = [];
+    let current = -1;
+    let saving = false;
+    const error = tag('p', '', 'sync-error');
+    error.setAttribute('role', 'alert');
+    error.hidden = true;
+    const save = button(
+        'Finish review',
+        async () => {
+            if (!apply || saving) return;
+            saving = true;
+            for (const group of choices) group.disabled = true;
+            update();
+            error.hidden = true;
+            try {
+                const text = applyReviewLineChoices(a, b, edits, keepPrevious);
+                const comments = after.slice(afterBody.length);
+                // With a comment-only current copy, its marker starts at byte zero without a separator.
+                const separator =
+                    text && comments.startsWith('<!--') ? (comments.includes('\r\n') ? '\r\n' : '\n') : '';
+                await apply(text + separator + comments);
+                dialog.close();
+            } catch (reason) {
+                error.textContent = reason instanceof Error ? reason.message : 'Could not save your choices.';
+                error.hidden = false;
+            } finally {
+                saving = false;
+                for (const group of choices) group.disabled = false;
+                update();
+            }
+        },
+        true,
+    );
+    const update = () => {
+        const kept = keepPrevious.size ? ` · ${keepPrevious.size} kept from before` : '';
+        status.textContent = current < 0 ? 'No text changes' : `Change ${current + 1} of ${edits.length}${kept}`;
+        save.disabled = saving;
+    };
     const row = (i: number, j: number, changed = false) => {
         const line = tag('div', '', `mars-review-row${changed ? ' is-changed' : ''}`);
         line.append(
@@ -126,9 +170,37 @@ export function openSourceReview(
         }
         while (i < end) body.append(row(i++, j++));
     };
-    for (const edit of edits) {
+    for (const [index, edit] of edits.entries()) {
         equal(edit.start);
         const group = tag('div', '', 'mars-review-hunk');
+        if (apply) {
+            const fieldset = tag('fieldset', '', 'mars-review-choice');
+            fieldset.append(tag('legend', `Change ${index + 1}`, 'sr-only'));
+            for (const [label, keep] of [
+                ['Keep previous', true],
+                ['Use current', false],
+            ] as const) {
+                const radio = tag('input');
+                radio.type = 'radio';
+                radio.name = `source-review-${index}`;
+                radio.id = `${radio.name}-${keep ? 'previous' : 'current'}`;
+                radio.checked = !keep;
+                const option = tag('label', '', 'mars-review-option');
+                option.htmlFor = radio.id;
+                option.append(radio, label);
+                radio.addEventListener('change', () => {
+                    if (keep) keepPrevious.add(index);
+                    else keepPrevious.delete(index);
+                    targets[current]?.classList.remove('is-current');
+                    current = index;
+                    group.classList.add('is-current');
+                    update();
+                });
+                fieldset.append(option);
+            }
+            choices.push(fieldset);
+            group.append(fieldset);
+        }
         const aCount = edit.end - i,
             bCount = edit.replacement.length;
         for (let k = 0; k < Math.max(aCount, bCount); k++)
@@ -139,7 +211,6 @@ export function openSourceReview(
         j += bCount;
     }
     equal(a.length);
-    let current = -1;
     const go = (step: number) => {
         if (!targets.length) return;
         targets[current]?.classList.remove('is-current');
@@ -147,19 +218,29 @@ export function openSourceReview(
             current < 0 ? (step < 0 ? targets.length - 1 : 0) : (current + step + targets.length) % targets.length;
         targets[current].classList.add('is-current');
         targets[current].scrollIntoView({ block: 'center' });
-        status.textContent = `Change ${current + 1} of ${targets.length}`;
+        update();
     };
     const previous = navigation('Previous change', () => go(-1), true),
         next = navigation('Next change', () => go(1));
     previous.disabled = next.disabled = !targets.length;
-    status.textContent = `${targets.length} change${targets.length === 1 ? '' : 's'}`;
     const toolbar = tag('div', '', 'mars-review-toolbar');
     controls.append(previous, next);
     toolbar.append(tag('p', title, 'mars-review-filename'), controls);
     dialog.append(toolbar, headings, body);
+    if (apply && edits.length) {
+        const help = tag(
+            'p',
+            'Current text is selected by default. Choose Keep previous for any section you want to restore.',
+            'mars-review-help',
+        );
+        headings.before(help);
+        footer.append(save);
+        dialog.append(error, footer);
+    }
     document.body.append(dialog);
     dialog.showModal();
     go(1);
+    if (!edits.length) update();
 }
 
 /** Show the full working copies beside an editable merge result. Conflict choices act on one hunk. */

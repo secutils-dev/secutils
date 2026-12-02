@@ -95,11 +95,11 @@ svg.su-app-icon { overflow: visible; }
 .page-title { color: var(--eui-heading); font-size: 24px; font-weight: 700; text-wrap: balance; }
 
 /* Modal (EuiModal). */
-.su-dialog { max-width: 520px; width: calc(100% - 32px); max-height: calc(100% - 32px); inset: 0; margin: auto; padding: 0; border: none; border-radius: 8px; background: var(--surface); color: var(--text); box-shadow: var(--shadow-l); }
+.su-dialog { max-width: 520px; width: calc(100% - 32px); max-height: calc(100% - 32px); inset: 0; margin: auto; padding: 0; border: none; border-radius: 8px; background: var(--surface); color: var(--text); box-shadow: var(--shadow-l); overflow-wrap: anywhere; }
 .su-dialog::backdrop { background: rgba(7, 16, 31, 0.55); }
-.su-dialog-header { display: flex; align-items: center; justify-content: space-between; padding: 20px 24px 8px; }
-.su-dialog-header h2 { font-size: 20px; font-weight: 700; color: var(--eui-heading); text-wrap: balance; }
-.su-dialog-close { width: 28px; height: 28px; display: inline-flex; align-items: center; justify-content: center; border: none; border-radius: var(--radius); background: none; color: var(--text-muted); cursor: pointer; }
+.su-dialog-header { display: flex; align-items: center; justify-content: space-between; gap: 8px; padding: 20px 24px 8px; }
+.su-dialog-header h2 { min-inline-size: 0; font-size: 20px; font-weight: 700; color: var(--eui-heading); text-wrap: balance; }
+.su-dialog-close { flex: none; width: 28px; height: 28px; display: inline-flex; align-items: center; justify-content: center; border: none; border-radius: var(--radius); background: none; color: var(--text-muted); cursor: pointer; }
 .su-dialog-close:hover { background: var(--eui-hover); color: var(--text); }
 .su-dialog-body { padding: 8px 24px 20px; font-size: 14px; line-height: 1.55; }
 .su-dialog-body p { margin-bottom: 12px; text-wrap: pretty; }

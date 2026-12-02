@@ -556,7 +556,7 @@ async function updateExisting(
             signal: input?.signal,
             title: both ? 'Both copies changed' : 'This document is already in your sidebar',
             html: both
-                ? `<p>You edited <strong>${esc(existing.name)}</strong> in MARS, and the incoming copy changed too. Comments are merged in every case.</p><p><strong>Review changes</strong> takes the incoming text; your edits stay visible under <em>Show before</em> until you mark it reviewed.</p>`
+                ? `<p>You edited <strong>${esc(existing.name)}</strong> in MARS, and the incoming copy changed too. Comments are merged in every case.</p><p>Choose <strong>Review changes</strong> to use the incoming text. To keep any of your edits, open <strong>Compare changes</strong> in the review bar.</p>`
                 : `<p>The incoming copy of <strong>${esc(existing.name)}</strong> has different text than yours${merged.added ? ` and ${plural(merged.added, 'new comment')}` : ''}. Comments are merged in every case.</p><p><strong>Review changes</strong> takes the incoming text and marks what changed since your review.</p>`,
             buttons: both
                 ? [
@@ -658,7 +658,7 @@ async function findLikely(name: string, text: string, originId?: string, input?:
         html: `<p><strong>${esc(name)}</strong> looks like an updated copy of <strong>${esc(best.name)}</strong>${folder ? ` in <em>${esc(folder)}</em>` : ''}.</p><p>Updating it keeps one document with its comments and marks what changed.</p>`,
         buttons: [
             { label: 'Add as new', value: 'new' },
-            { label: `Update "${best.name}"`, value: 'update', primary: true },
+            { label: 'Update document', value: 'update', primary: true },
         ],
     });
     checkInput(input);

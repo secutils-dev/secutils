@@ -450,7 +450,7 @@ function renderUsage() {
 
 // ---- Actions ----
 /** Creates an empty document in `parentId`, switches to Source view, and hides the overlay sidebar. */
-async function newDoc(parentId: string | null = app.state.folderId) {
+async function newDoc(parentId: string | null) {
     const repo = githubRoot(app.state.nodes, app.node(parentId));
     if (repo?.github?.write && parentId) {
         try {
@@ -488,7 +488,7 @@ async function newDoc(parentId: string | null = app.state.folderId) {
 }
 
 /** Creates a folder in `parentId`, selects it, and starts its rename. */
-async function newFolder(parentId: string | null = app.state.folderId) {
+async function newFolder(parentId: string | null) {
     const repo = githubRoot(app.state.nodes, app.node(parentId));
     if (repo?.github?.write && parentId) {
         try {
@@ -786,7 +786,7 @@ function menuFor(n: TreeNode): MenuEntry[] {
                     try {
                         await app.setDefaultIncomingFolder(n.id);
                         toast(
-                            `New files and links will go to "${n.name}".${n.connection ? ' New documents will sync too.' : ''}`,
+                            `Files you open and links you receive will go to "${n.name}".${n.connection ? ' Documents added there will sync.' : ''}`,
                         );
                     } catch {
                         toast('Could not save the default destination. Try again.');
@@ -1045,16 +1045,16 @@ $('sbNewBtn').addEventListener('click', (e) =>
     openMenu(
         e.currentTarget as HTMLElement,
         [
-            { label: 'New document', icon: 'document', run: () => newDoc() },
+            { label: 'New document', icon: 'document', run: () => newDoc(null) },
             {
                 label: 'New temporary document',
                 icon: 'document',
                 sub: 'A separate session, not saved in your library',
                 run: () => share.startTemporary().catch((error) => toast(error.message)),
             },
-            { label: 'New folder', icon: 'folder', run: () => newFolder() },
+            { label: 'New folder', icon: 'folder', run: () => newFolder(null) },
             'separator',
-            ...importMenu(app.state.folderId),
+            ...importMenu(null),
             {
                 label: 'Import from GitHub…',
                 icon: 'logoGithub',

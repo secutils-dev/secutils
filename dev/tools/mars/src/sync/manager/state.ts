@@ -137,21 +137,20 @@ export const rootFor = (node: TreeNode) => {
     const binding = node.connection ?? node.syncPending;
     return binding ? scopes.get(scopeKey(binding.collection, binding.member)) : undefined;
 };
-/** An import adds its browser-local source and baseline to the same replica commit. */
-export interface SnapshotImport {
+/** Condition for a staged body edit. Only an import advances the source and review baselines. */
+export interface PreparedSnapshot {
     expected: db.IncomingSnapshot;
-    text: string;
-    source: TreeNode['importSource'];
+    imported?: { text: string; source: TreeNode['importSource'] };
     check(): void;
 }
 /**
  * Storage adapter for the session of local node `id`.
  * `commit` saves the replica, node, projection, and optional import source in one transaction.
- * A changed revision, binding, or prepared import snapshot throws `ReplicaConflict` without writes.
+ * A changed revision, binding, or prepared snapshot throws `ReplicaConflict` without writes.
  * After the write it updates the in-memory node and notifies the app.
  * Remote changes and explicit imports can mark the document as changed since the last review.
  */
-export const repository = (id: string, incoming?: SnapshotImport) => ({
+export const repository = (id: string, prepared?: PreparedSnapshot) => ({
     get: () => db.getSide<SessionRecord>('sync', id),
     commit: async (expected: number | null, record: SessionRecord, remote = false) => {
         const node = app.node(id);
@@ -164,7 +163,8 @@ export const repository = (id: string, incoming?: SnapshotImport) => ({
         staged.destroy();
         const previous = node.kind === 'doc' ? await db.getText(id) : record.projection;
         const extras: Record<string, unknown> = {};
-        if (incoming) extras[`opened:${id}`] = incoming.text;
+        const imported = prepared?.imported;
+        if (imported) extras[`opened:${id}`] = imported.text;
         // A signed acknowledgement from this participant for exactly this body clears the review
         // marker, including an acknowledgement that another device of the participant made.
         const bodyHash = await hash(new TextEncoder().encode(body));
@@ -179,7 +179,7 @@ export const repository = (id: string, incoming?: SnapshotImport) => ({
         // Comments and line endings do not count as an outside change. The first fill of an empty
         // document does not count either.
         const changed =
-            (remote || !!incoming) &&
+            (remote || !!imported) &&
             previous !== undefined &&
             previous !== '' &&
             app.bodyOf(previous) !== app.bodyOf(record.projection);
@@ -188,7 +188,7 @@ export const repository = (id: string, incoming?: SnapshotImport) => ({
             previous !== record.projection || (typeof meta?.name === 'string' && meta.name !== node.name);
         const updated = {
             ...node,
-            ...(incoming ? { importSource: incoming.source, opened: true as const } : {}),
+            ...(imported ? { importSource: imported.source, opened: true as const } : {}),
             ...(changed && !node.pending ? { pending: true as const } : {}),
             ...(typeof meta?.name === 'string' ? { name: meta.name } : {}),
             // Local file/URL identities must survive enrollment and later receipts.
@@ -209,7 +209,7 @@ export const repository = (id: string, incoming?: SnapshotImport) => ({
             delete updated.pending;
             delete extras[`base:${id}`];
         }
-        incoming?.check();
+        prepared?.check();
         const committed = await db.commitReplica(
             id,
             expected,
@@ -220,7 +220,7 @@ export const repository = (id: string, incoming?: SnapshotImport) => ({
             extras,
             reviewed ? [`base:${id}`] : [],
             record.binding,
-            incoming?.expected,
+            prepared?.expected,
         );
         const displayed = app.node(id);
         if (displayed) {

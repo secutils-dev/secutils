@@ -14,7 +14,7 @@ import {
     type SortKey,
     type TreeNode,
 } from '../src/tree/model.ts';
-import { diffBlocks, diffWords } from '../src/doc/diff.ts';
+import { applyReviewLineChoices, diffBlocks, diffWords, sourceLines, textEdits } from '../src/doc/diff.ts';
 import { matchScore, textOverlap } from '../src/share/match.ts';
 import { chunkDoc, embeddable, nudgeDue, searchBody, snippet, threadChunks } from '../src/search/chunks.ts';
 import { createEncoder, indexChunks, MODELS, onnxFile, placement, rank, toVectors } from '../src/search/models.ts';
@@ -188,6 +188,38 @@ test('block diff pairs edits, additions, and removals in order', () => {
         { kind: 'added', cur: 2100 },
         { kind: 'added', cur: 2101 },
     ]);
+});
+
+test('source review separates insertions around an unchanged line that moves past EOF', () => {
+    for (const newline of ['\n', '\r\n', '\r']) {
+        const original = ['# Title', '', 'Some text'].join(newline);
+        const revised = ['# Title', '', '@text-text', '', 'Some text', '', '@after-text'].join(newline);
+        for (const [before, current] of [
+            [original, revised],
+            [revised, original],
+        ]) {
+            const base = sourceLines(before),
+                changed = sourceLines(current),
+                edits = textEdits(base, changed, { alignMovedLastLine: true });
+            assert.equal(edits.length, 2);
+            const keep = (...choices: number[]) => applyReviewLineChoices(base, changed, edits, new Set(choices));
+            assert.equal(keep(), current);
+            assert.equal(keep(0, 1), before);
+            const withTop = ['# Title', '', '@text-text', '', 'Some text'].join(newline);
+            const withBottom = ['# Title', '', 'Some text', '', '@after-text'].join(newline);
+            assert.equal(keep(0), before === original ? withBottom : withTop);
+            assert.equal(keep(1), before === original ? withTop : withBottom);
+        }
+    }
+});
+
+test('source review preserves a newline-only edit when the same line stays last', () => {
+    const base = sourceLines('Some text');
+    const changed = sourceLines('Some text\n');
+    const edits = textEdits(base, changed, { alignMovedLastLine: true });
+    assert.equal(edits.length, 1);
+    assert.equal(applyReviewLineChoices(base, changed, edits, new Set()), 'Some text\n');
+    assert.equal(applyReviewLineChoices(base, changed, edits, new Set([0])), 'Some text');
 });
 
 test('an updated copy matches by threads, or by name or title plus shared text', () => {

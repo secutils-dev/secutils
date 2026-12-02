@@ -51,7 +51,7 @@ import {
     renewing,
     saveScope,
     folderScheduleKey,
-    type SnapshotImport,
+    type PreparedSnapshot,
 } from './state.ts';
 import { continueCleanup } from './live-links.ts';
 import { synchronizeDeletions, resumeDeletions, personalSync } from './deletion.ts';
@@ -448,21 +448,20 @@ export async function present(id: string) {
  * Replaces the text of a connected document with a complete incoming text, as one local change.
  * Throws when the document has no session, or when the grant of this member forbids the change.
  * The change runs on a private copy first, so a refused change leaves the live session and storage unchanged.
- * An import also commits its prepared source and review baseline atomically, or rejects stale input without writes.
+ * A prepared change checks its baseline in the same commit. An import also records its incoming source.
  */
-export async function snapshot(node: TreeNode, text: string, incoming?: SnapshotImport) {
+export async function snapshot(node: TreeNode, text: string, prepared?: PreparedSnapshot) {
     await initialize();
     const session = sessions.get(node.id);
     if (!session) throw new Error('This replica is not ready');
-    if (incoming) {
+    if (prepared) {
         const stored = await session.repository.get();
-        incoming.check();
-        if (!stored || stored.projection !== incoming.expected.text) throw new db.ReplicaConflict('text-changed');
-        const staged = new Session(structuredClone(stored), repository(node.id, incoming));
+        prepared.check();
+        if (!stored || stored.projection !== prepared.expected.text) throw new db.ReplicaConflict('text-changed');
+        const staged = new Session(structuredClone(stored), repository(node.id, prepared));
         try {
-            const next = await staged.change(stored.projection, text);
-            await session.synchronize();
-            await persistProjection(node.id, next);
+            await staged.change(stored.projection, text);
+            await persistProjection(node.id, await session.synchronize());
             uploadSavedBody(node);
         } finally {
             staged.destroy();

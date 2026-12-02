@@ -177,13 +177,40 @@ export interface IncomingSnapshot {
     node: TreeNode;
     text: string;
     opened?: string;
+    /** When set, the pending review must still have this baseline. */
+    reviewBase?: string;
 }
 // Shared by ordinary incoming writes and connected replica commits, inside their write transaction.
-function checkIncoming(expected: IncomingSnapshot, stored?: TreeNode, text?: string, opened?: string) {
+function checkIncoming(expected: IncomingSnapshot, stored?: TreeNode, text?: string, opened?: string, base?: string) {
     if (!stored) throw new ReplicaConflict('missing-node');
-    if ((stored.kind === 'doc' && text !== expected.text) || opened !== expected.opened)
+    if (
+        (stored.kind === 'doc' && text !== expected.text) ||
+        opened !== expected.opened ||
+        (expected.reviewBase !== undefined && (!stored.pending || base !== expected.reviewBase))
+    )
         throw new ReplicaConflict('text-changed');
     if (JSON.stringify(stored) !== JSON.stringify(expected.node)) throw new ReplicaConflict('metadata-changed');
+}
+function checkMemoryIncoming(expected: IncomingSnapshot) {
+    const id = expected.node.id;
+    checkIncoming(
+        expected,
+        memory.get('nodes', id),
+        memory.get('docs', id),
+        memory.get('docs', sideKey('opened', id)),
+        expected.reviewBase === undefined ? undefined : memory.get('docs', sideKey('base', id)),
+    );
+}
+async function checkStoredIncoming(transaction: IDBTransaction, expected: IncomingSnapshot) {
+    const id = expected.node.id;
+    const docs = transaction.objectStore('docs');
+    const [stored, text, opened, base] = await Promise.all([
+        req(transaction.objectStore('nodes').get(id)),
+        req(docs.get(id)),
+        req(docs.get(sideKey('opened', id))),
+        expected.reviewBase === undefined ? undefined : req(docs.get(sideKey('base', id))),
+    ]);
+    checkIncoming(expected, stored, text, opened, base);
 }
 
 /** Every stored node, in no particular order. */
@@ -350,13 +377,7 @@ export async function putNodes(
             : node;
     };
     if (temporary) {
-        for (const expected of options.expected ?? [])
-            checkIncoming(
-                expected,
-                memory.get('nodes', expected.node.id),
-                memory.get('docs', expected.node.id),
-                memory.get('docs', sideKey('opened', expected.node.id)),
-            );
+        for (const expected of options.expected ?? []) checkMemoryIncoming(expected);
         const updates = nodes.map((node) => checked(node, memory.get('nodes', node.id)));
         structuredClone({ updates, texts, creations: options.creations, extras: options.extras });
         for (const node of updates) {
@@ -395,14 +416,7 @@ export async function putNodes(
                     throw new Error(LOCAL_STRUCTURE_CHANGED);
             }
         }
-        for (const expected of options.expected ?? []) {
-            const [stored, text, opened] = await Promise.all([
-                req(t.objectStore('nodes').get(expected.node.id)),
-                req(t.objectStore('docs').get(expected.node.id)),
-                req(t.objectStore('docs').get(sideKey('opened', expected.node.id))),
-            ]);
-            checkIncoming(expected, stored, text, opened);
-        }
+        for (const expected of options.expected ?? []) await checkStoredIncoming(t, expected);
         for (const n of nodes) {
             const stored = await req(t.objectStore('nodes').get(n.id));
             const enrolling = options.creations?.some((job) => job.id === n.id);
@@ -1491,6 +1505,7 @@ export async function commitReplica<T extends { revision: number }>(
     binding?: { collection: string; document: string; member: string },
     incoming?: IncomingSnapshot,
 ) {
+    if (incoming && incoming.node.id !== id) throw new ReplicaConflict('metadata-changed');
     const key = sideKey('sync', id);
     const matches = (previous?: T & { binding?: typeof binding }) =>
         (previous?.revision ?? null) === expectedRevision &&
@@ -1527,13 +1542,7 @@ export async function commitReplica<T extends { revision: number }>(
         };
     };
     if (temporary) {
-        if (incoming)
-            checkIncoming(
-                incoming,
-                memory.get('nodes', id),
-                memory.get('docs', id),
-                memory.get('docs', sideKey('opened', id)),
-            );
+        if (incoming) checkMemoryIncoming(incoming);
         const previous = memory.get<T>('docs', key);
         if (!matches(previous)) throw new ReplicaConflict();
         const updates = nodes.map((node) =>
@@ -1549,14 +1558,7 @@ export async function commitReplica<T extends { revision: number }>(
         return updates;
     }
     const updates = await tx(['nodes', 'docs', 'meta'], 'readwrite', async (t) => {
-        if (incoming) {
-            const [stored, text, opened] = await Promise.all([
-                req(t.objectStore('nodes').get(id)),
-                req(t.objectStore('docs').get(id)),
-                req(t.objectStore('docs').get(sideKey('opened', id))),
-            ]);
-            checkIncoming(incoming, stored, text, opened);
-        }
+        if (incoming) await checkStoredIncoming(t, incoming);
         const docs = t.objectStore('docs'),
             existing = await req(docs.get(key));
         if (!matches(existing)) throw new ReplicaConflict();

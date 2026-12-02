@@ -4415,7 +4415,12 @@ export const refreshThreads = () => {
 };
 // The body the preview DOM was rendered from; `.su-block` data-start/data-end index into it.
 export const renderedSource = () => renderedMarkdown;
-export const inSync = () => markdown === renderedMarkdown;
+export const inSync = () => renderedDocumentEpoch === documentEpoch && markdown === renderedMarkdown;
+export async function renderPreviewNow() {
+    if (inSync()) return;
+    clearTimeout(renderTimer);
+    await updatePreview();
+}
 export const currentAuthor = () => savedAuthor();
 
 // A block's rendered text, and Ranges over offsets into it.
