@@ -615,15 +615,17 @@ function initMermaids(root, views = new Map()) {
         };
         listen(viewport, 'scroll', saveView, { passive: true });
         const fitScale = () =>
-            Math.max(0.001, Math.min(1, (viewport.clientWidth - 32) / width, (viewport.clientHeight - 32) / height));
+            Math.max(0.001, Math.min(1, (viewport.offsetWidth - 32) / width, (viewport.offsetHeight - 32) / height));
         const offset = (scale) => [
             Math.max(16, (viewport.clientWidth - width * scale) / 2),
             Math.max(16, (viewport.clientHeight - height * scale) / 2),
         ];
         const draw = () => {
+            // Rounded client dimensions can make a fitted stage overflow by a fraction of a pixel.
+            // Let CSS match the scrollport, and grow the stage only when the user zooms.
+            stage.style.width = fitting ? '100%' : `max(100%, ${width * zoom + 32}px)`;
+            stage.style.height = fitting ? '100%' : `max(100%, ${height * zoom + 32}px)`;
             const [x, y] = offset(zoom);
-            stage.style.width = `${Math.max(viewport.clientWidth, width * zoom + 32)}px`;
-            stage.style.height = `${Math.max(viewport.clientHeight, height * zoom + 32)}px`;
             svg.style.width = `${width * zoom}px`;
             svg.style.height = `${height * zoom}px`;
             svg.style.maxWidth = 'none';
@@ -687,12 +689,14 @@ function initMermaids(root, views = new Map()) {
             // Size writes in the observer delivery can trigger a resize-loop error in WebKit.
             cancelAnimationFrame(resizeFrame);
             resizeFrame = requestAnimationFrame(() => {
-                if (!viewport.clientWidth || !viewport.clientHeight) return;
+                const viewportWidth = viewport.offsetWidth;
+                if (!viewportWidth || !viewport.offsetHeight) return;
+                // Scrollbar changes must not resize the diagram viewport or the blocks below it.
                 viewport.style.setProperty(
                     '--su-mermaid-height',
-                    `${Math.min(480, Math.max(120, height * Math.min(1, (viewport.clientWidth - 32) / width) + 32))}px`,
+                    `${Math.min(480, Math.max(120, height * Math.min(1, (viewportWidth - 32) / width) + 32))}px`,
                 );
-                const nextSize = `${viewport.clientWidth}:${viewport.clientHeight}`;
+                const nextSize = `${viewportWidth}:${viewport.offsetHeight}`;
                 if (size === nextSize) return;
                 size = nextSize;
                 if (restore && !fitting) {
