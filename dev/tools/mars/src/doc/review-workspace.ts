@@ -88,6 +88,7 @@ export function openSourceReview(
     const view = workspace('Compare changes');
     if (!view) return;
     const { dialog, controls, status, footer } = view;
+    dialog.classList.add('mars-compare-workspace');
     const headings = tag('div', '', 'mars-review-column-headings');
     headings.append(tag('strong', beforeLabel), tag('strong', afterLabel));
     const body = tag('div', '', 'mars-review-diff');
@@ -216,8 +217,12 @@ export function openSourceReview(
         targets[current]?.classList.remove('is-current');
         current =
             current < 0 ? (step < 0 ? targets.length - 1 : 0) : (current + step + targets.length) % targets.length;
-        targets[current].classList.add('is-current');
-        targets[current].scrollIntoView({ block: 'center' });
+        const target = targets[current];
+        target.classList.add('is-current');
+        const bounds = target.getBoundingClientRect();
+        // Center short hunks. For taller hunks, start at their choices and first lines.
+        const inset = Math.max(0, (body.clientHeight - bounds.height) / 2);
+        body.scrollTop += bounds.top - body.getBoundingClientRect().top - inset;
         update();
     };
     const previous = navigation('Previous change', () => go(-1), true),

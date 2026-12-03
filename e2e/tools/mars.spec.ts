@@ -1328,6 +1328,49 @@ test.describe(`${tool.name} (${tool.path})`, () => {
     await expect(page.locator('.cm-new')).toHaveCount(0);
   });
 
+  test('review markers: long comparisons scroll only the diff and keep review controls visible', async ({
+    browser,
+  }) => {
+    const page = await browser.newPage({ baseURL: MARS_BASE_URL, viewport: { width: 390, height: 420 } });
+    const origin = 'file:/tmp/long-comparison.md';
+    const name = 'Long comparison with changes at both ends';
+    const block = (label: string) => Array.from({ length: 24 }, (_, i) => `${label} line ${i + 1}`).join('\n');
+    const separator = Array.from({ length: 18 }, (_, i) => `Unchanged paragraph ${i + 1}.`).join('\n\n');
+    const markdown = (version: string) => `${block(`${version} first`)}\n\n${separator}\n\n${block(`${version} last`)}`;
+
+    const preview = page.locator('#previewArticle');
+    await page.goto(fileLink(markdown('Previous'), origin, name));
+    await expect(preview).toContainText('Previous first line 1');
+    await page.goto(fileLink(markdown('Current'), origin, name));
+    await expect(preview).toContainText('Current first line 1');
+    const compare = page.getByRole('button', { name: 'Compare changes' });
+    await compare.press('Enter');
+    const review = page.getByRole('dialog', { name: 'Compare changes' });
+    const diff = review.getByRole('region', { name: 'Aligned before and current source' });
+    const close = review.getByRole('button', { name: 'Close', exact: true });
+    const finish = review.getByRole('button', { name: 'Finish review' });
+    const next = review.getByRole('button', { name: 'Next change' });
+    await expect(review.getByRole('status')).toHaveText('Change 1 of 2');
+    expect(await review.evaluate((dialog) => dialog.scrollTop)).toBe(0);
+    expect(await review.evaluate((dialog) => dialog.scrollHeight - dialog.clientHeight)).toBe(0);
+    await expect(review.getByRole('group', { name: 'Change 1' }).getByText('Keep previous')).toBeInViewport();
+
+    const start = await diff.evaluate((element) => element.scrollTop);
+    await diff.hover();
+    await page.mouse.wheel(0, 160);
+    await expect.poll(() => diff.evaluate((element) => element.scrollTop)).toBeGreaterThan(start);
+    await expect(close).toBeInViewport({ ratio: 1 });
+    await expect(finish).toBeInViewport({ ratio: 1 });
+
+    await next.click();
+    await expect(review.getByRole('status')).toHaveText('Change 2 of 2');
+    await expect(review.getByRole('group', { name: 'Change 2' }).getByText('Keep previous')).toBeInViewport();
+    expect(await review.evaluate((dialog) => dialog.scrollTop)).toBe(0);
+    await expect(next).toBeInViewport({ ratio: 1 });
+    await close.click();
+    await expect(review).toBeHidden();
+  });
+
   test('review markers: keep selected local sections while accepting the other incoming changes', async ({ page }) => {
     const origin = 'file:/tmp/review-choices.md';
     const original = '# Plan\n\nOriginal first.\n\nKeep this separator.\n\nMy second.\n\nKeep the closing.\n';
