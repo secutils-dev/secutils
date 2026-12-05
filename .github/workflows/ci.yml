@@ -92,7 +92,7 @@ jobs:
         with:
           ref: ${{ github.ref }}
 
-      - uses: actions/setup-node@v7.1.0
+      - uses: actions/setup-node@v7.2.0
         with:
           node-version-file: '.nvmrc'
           cache: 'npm'
@@ -167,7 +167,7 @@ jobs:
       - name: Force v8 build script rerun
         run: rm -rf target/release/.fingerprint/v8-* target/release/build/v8-*
 
-      - uses: actions/setup-node@v7.1.0
+      - uses: actions/setup-node@v7.2.0
         with:
           node-version-file: '.nvmrc'
 
@@ -194,7 +194,7 @@ jobs:
     steps:
       - uses: actions/checkout@v7.0.1
 
-      - uses: actions/setup-node@v7.1.0
+      - uses: actions/setup-node@v7.2.0
         with:
           node-version-file: '.nvmrc'
           cache: 'npm'
@@ -272,7 +272,7 @@ jobs:
         with:
           submodules: true
 
-      - uses: actions/setup-node@v7.1.0
+      - uses: actions/setup-node@v7.2.0
         with:
           node-version-file: '.nvmrc'
           cache: 'npm'
