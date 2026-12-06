@@ -90,6 +90,8 @@ An HTML file that MARS exported with embedded source opens as editable Markdown.
 
 - Select rendered text in Preview to add a comment. Reply, edit, resolve, or delete in the thread card.
 - Double-click a block in Preview to edit only that block. **Source** opens the full Markdown editor.
+- The block actions menu offers **Copy text** for rendered text and **Copy source** for the block's Markdown.
+  **Copy source** keeps formatting markers, code fences, and indentation. A heading copies only the heading, not its section.
 - The selection toolbar applies bold, italic, strikethrough, highlight, and inline code. `Ctrl/Cmd+Z` reverts an edit.
 - When a document comes back with new text, **Review changes** marks added and edited blocks until you click **Mark reviewed**.
 - To restore parts of your earlier copy, open **Compare changes** in the review bar. Select **Keep previous** for each section you want back.

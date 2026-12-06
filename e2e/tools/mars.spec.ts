@@ -162,6 +162,92 @@ test.describe(`${tool.name} (${tool.path})`, () => {
     await assertSkillMd(request, tool);
   });
 
+  test('block controls: Copy source preserves Markdown while Copy text keeps rendered text', async ({
+    page,
+    context,
+    browserName,
+  }) => {
+    // Chromium exercises the real clipboard. Other engines do not expose Playwright clipboard permissions.
+    if (browserName === 'chromium') await context.grantPermissions(['clipboard-read', 'clipboard-write']);
+    else
+      await page.addInitScript(() => {
+        Object.defineProperty(navigator, 'clipboard', {
+          value: {
+            writeText: async (text: string) => {
+              (window as { __blockCopy?: string }).__blockCopy = text;
+            },
+            readText: async () => (window as { __blockCopy?: string }).__blockCopy,
+          },
+        });
+      });
+    const heading = '# Copies';
+    const paragraph = '**Bold** and [a link](https://example.com).  \nNext line.';
+    const quote = '> [!NOTE]\n> Quoted **text**.';
+    const child = '  - Child `code`  \n    continuation\n';
+    const code = '```js\n  const value = "✓";\n```';
+    const table = '| Key | Value |\n| --- | --- |\n| **A** | `B` |';
+    const details = '<details>\n<summary>**More**</summary>\n\nInside.\n</details>';
+    const md = [heading, paragraph, quote, `- Parent\n${child}  - Sibling`, code, table, details, 'After.'].join(
+      '\n\n',
+    );
+    await page.goto(tool.path);
+    await newDoc(page, md);
+    const article = page.locator('#previewArticle');
+    const copies = [
+      { block: article.locator('h1'), expected: heading },
+      { block: article.locator('p').filter({ hasText: 'Bold and a link.' }), expected: paragraph },
+      { block: article.locator('.markdown-alert'), expected: quote },
+      { block: article.locator('ul ul > li').first(), expected: child },
+      { block: article.locator('pre code'), expected: code },
+      { block: article.locator('table'), expected: table },
+      { block: article.locator('details'), expected: details },
+    ];
+    for (const { block, expected } of copies) {
+      await block.hover({ position: { x: 20, y: 10 } });
+      await page.locator('#blockGripBtn').click();
+      await expect(page.getByRole('menuitem', { name: 'Copy text', exact: true })).toBeVisible();
+      await page.getByRole('menuitem', { name: 'Copy source', exact: true }).click();
+      await expect(page.locator('#toast')).toHaveText('Copied source');
+      expect(await page.evaluate(() => navigator.clipboard.readText())).toBe(expected);
+      await expect(page.locator('#blockMenu')).toBeHidden();
+      expect(
+        await page.evaluate(() =>
+          (window as unknown as { __suEditorAPI: { getText(): string } }).__suEditorAPI.getText(),
+        ),
+      ).toBe(md);
+    }
+    await article.locator('h1').hover();
+    await page.locator('#blockGripBtn').click();
+    await page.getByRole('menuitem', { name: 'Copy text', exact: true }).click();
+    await expect(page.locator('#toast')).toHaveText('Copied text');
+    expect(await page.evaluate(() => navigator.clipboard.readText())).toBe('Copies');
+  });
+
+  test('block controls: Copy source reports clipboard failure without changing the document', async ({ page }) => {
+    await page.addInitScript(() => {
+      Object.defineProperty(navigator, 'clipboard', {
+        value: {
+          writeText: async () => {
+            throw new DOMException('Clipboard access denied', 'NotAllowedError');
+          },
+        },
+      });
+    });
+    const md = '# Clipboard failure\n\nUnchanged **body**.';
+    await page.goto(tool.path);
+    await newDoc(page, md);
+    await page.locator('#previewArticle p').hover();
+    await page.locator('#blockGripBtn').click();
+    await page.getByRole('menuitem', { name: 'Copy source', exact: true }).click();
+    await expect(page.locator('#toast')).toHaveText('Failed to copy');
+    await expect(page.locator('#blockMenu')).toBeHidden();
+    expect(
+      await page.evaluate(() =>
+        (window as unknown as { __suEditorAPI: { getText(): string } }).__suEditorAPI.getText(),
+      ),
+    ).toBe(md);
+  });
+
   test('app identity stays stacked beside the breadcrumbs on desktop and phones', async ({ page }) => {
     await page.goto(fileLink('# Untitled\n\nA shared document.', 'header-identity', 'Untitled'));
     const brand = page.getByRole('link', { name: 'MARS home', exact: true });

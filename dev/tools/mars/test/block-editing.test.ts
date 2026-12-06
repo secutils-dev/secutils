@@ -94,6 +94,71 @@ test('nested tab-indented items map to original characters, not expanded token c
     assert.equal(ranges[2].start, source.indexOf('\t2. Wrapped'));
 });
 
+test('block source copying uses only the source range and starts the clipboard write before awaiting', async () => {
+    for (const block of ['## **Heading**', '\t2. Wrapped  \n\t\tcontinuation\n', '```js\n  const value = "✓";\n```']) {
+        const markdown = `# Before\n\n${block}\n\nAfter.`;
+        const start = markdown.indexOf(block);
+        const messages: string[] = [],
+            copied: string[] = [];
+        const copy = runInNewContext(
+            `${section(viewer, 'const blockRange', 'const headingKey')}\n(${section(viewer, 'async function copyTarget', '// Checkbox state')})`,
+            {
+                markdown,
+                navigator: {
+                    clipboard: {
+                        writeText: async (text: string) => {
+                            copied.push(text);
+                        },
+                    },
+                },
+                toast: (message: string) => messages.push(message),
+            },
+        );
+        // No preview DOM is supplied: source copying must not read or reserialize rendered text.
+        const pending = copy({ dataset: { start: String(start), end: String(start + block.length) } }, true);
+        assert.deepEqual(copied, [block]);
+        await pending;
+        assert.deepEqual(messages, ['Copied source']);
+    }
+});
+
+test('block copies keep rendered-text behavior and report clipboard rejection for both formats', async () => {
+    for (const source of [false, true]) {
+        const messages: string[] = [];
+        let rejected = false;
+        const classes = new Set<string>();
+        const copy = runInNewContext(
+            `${section(viewer, 'const blockRange', 'const headingKey')}\n(${section(viewer, 'async function copyTarget', '// Checkbox state')})`,
+            {
+                markdown: '**Text**',
+                els: {
+                    previewArticle: {
+                        classList: {
+                            add: (name: string) => classes.add(name),
+                            remove: (name: string) => classes.delete(name),
+                        },
+                    },
+                },
+                navigator: {
+                    clipboard: {
+                        writeText: async (text: string) => {
+                            assert.equal(text, source ? '**Text**' : 'Text');
+                            if (rejected) throw new Error('Permission denied');
+                        },
+                    },
+                },
+                toast: (message: string) => messages.push(message),
+            },
+        );
+        const target = { dataset: { start: '0', end: '8' }, innerText: '  Text\n' };
+        await copy(target, source);
+        rejected = true;
+        await copy(target, source);
+        assert.deepEqual(messages, [source ? 'Copied source' : 'Copied text', 'Failed to copy']);
+        assert.equal(classes.size, 0);
+    }
+});
+
 test('renumbering preserves nested text and code while adjusting continuation columns', () => {
     const source = '9. Parent\n   continuation\n   - child\n     nested\n\n   ```md\n   42. literal\n   ```';
     assert.equal(

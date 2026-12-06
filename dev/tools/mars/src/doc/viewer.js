@@ -2016,13 +2016,19 @@ function moveTarget(el, dir, count = 1) {
     editSource(lo, hi, text.slice(lo, hi), el);
 }
 
-async function copyTarget(el) {
-    els.previewArticle.classList.add('su-copying');
-    const text = el.innerText.trim();
-    els.previewArticle.classList.remove('su-copying');
+async function copyTarget(el, source = false) {
+    let text;
+    if (source) {
+        // Copy only this block, not a heading's section. Keep its source syntax and whitespace.
+        text = markdown.slice(...blockRange(el));
+    } else {
+        els.previewArticle.classList.add('su-copying');
+        text = el.innerText.trim();
+        els.previewArticle.classList.remove('su-copying');
+    }
     try {
         await navigator.clipboard.writeText(text);
-        toast('Copied text');
+        toast(source ? 'Copied source' : 'Copied text');
     } catch {
         toast('Failed to copy');
     }
@@ -2144,6 +2150,7 @@ const blockActions = {
     edit: (el) => openBlockEditor(el),
     done: toggleDone,
     copy: copyTarget,
+    copySource: (el) => copyTarget(el, true),
     up: (el) => moveTarget(el, -1),
     down: (el) => moveTarget(el, 1),
     delete: deleteTarget,
@@ -2331,7 +2338,7 @@ els.blockAddBtn.addEventListener('click', () => {
 });
 els.blockMenu.addEventListener('click', (e) => {
     const action = e.target.closest('[data-action]')?.dataset.action;
-    if (action && action !== 'copy' && !connectionEditable()) return;
+    if (action && !['copy', 'copySource'].includes(action) && !connectionEditable()) return;
     const target = menuTarget;
     closeBlockMenu();
     if (action && target?.isConnected && previewInSync()) blockActions[action](target);
