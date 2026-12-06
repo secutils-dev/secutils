@@ -101,7 +101,7 @@ test('block source copying uses only the source range and starts the clipboard w
         const messages: string[] = [],
             copied: string[] = [];
         const copy = runInNewContext(
-            `${section(viewer, 'const blockRange', 'const headingKey')}\n(${section(viewer, 'async function copyTarget', '// Checkbox state')})`,
+            `${section(viewer, 'const blockRange', 'const headingKey')}\n${section(viewer, 'async function copyTarget', '// Checkbox state')}\ncopyTarget`,
             {
                 markdown,
                 navigator: {
@@ -128,7 +128,7 @@ test('block copies keep rendered-text behavior and report clipboard rejection fo
         let rejected = false;
         const classes = new Set<string>();
         const copy = runInNewContext(
-            `${section(viewer, 'const blockRange', 'const headingKey')}\n(${section(viewer, 'async function copyTarget', '// Checkbox state')})`,
+            `${section(viewer, 'const blockRange', 'const headingKey')}\n${section(viewer, 'async function copyTarget', '// Checkbox state')}\ncopyTarget`,
             {
                 markdown: '**Text**',
                 els: {
@@ -157,6 +157,18 @@ test('block copies keep rendered-text behavior and report clipboard rejection fo
         assert.deepEqual(messages, [source ? 'Copied source' : 'Copied text', 'Failed to copy']);
         assert.equal(classes.size, 0);
     }
+});
+
+test('partial code copy ranges skip fence metadata and retain literal syntax and indentation between lines', () => {
+    const span = runInNewContext(
+        `(${section(viewer, 'function codeSelectionSourceRange', 'function copySelection(source)')})`,
+    );
+    assert.deepEqual(Array.from(span('```same\nsame\nlast\n```', 'same\nlast\n', 0, 4)), [8, 12]);
+    const raw = '    first\n    **literal**\n    last';
+    const text = 'first\n**literal**\nlast\n';
+    const selected = span(raw, text, 2, 17);
+    assert.equal(raw.slice(...selected), 'rst\n    **literal**');
+    assert.equal(span('```js\nwrong\n```', 'different\n', 0, 4), null);
 });
 
 test('renumbering preserves nested text and code while adjusting continuation columns', () => {

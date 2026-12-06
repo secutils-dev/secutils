@@ -2026,6 +2026,11 @@ async function copyTarget(el, source = false) {
         text = el.innerText.trim();
         els.previewArticle.classList.remove('su-copying');
     }
+    await copyText(text, source);
+}
+
+// Start the write in the activation gesture. Both block and selection copies use the same feedback.
+async function copyText(text, source = false) {
     try {
         await navigator.clipboard.writeText(text);
         toast(source ? 'Copied source' : 'Copied text');
@@ -2397,6 +2402,7 @@ let selectingWithMouse = false;
 let formatTimer;
 let pendingSelection = null;
 let queuedFormat = null; // A format clicked while the previous one re-renders.
+let toolbarSelection = null; // Retains the selection when a toolbar button receives keyboard focus.
 
 function selectionTarget() {
     const sel = window.getSelection();
@@ -2630,19 +2636,26 @@ function applyFormat(kind) {
 
 const COARSE_POINTER = matchMedia('(pointer: coarse)');
 function hideFormatBar() {
+    if (els.formatBar.contains(document.activeElement)) {
+        els.previewArticle.setAttribute('tabindex', '-1');
+        els.previewArticle.focus({ preventScroll: true });
+        els.previewArticle.addEventListener('blur', () => els.previewArticle.removeAttribute('tabindex'), {
+            once: true,
+        });
+    }
     els.formatBar.hidden = true;
+    toolbarSelection = null;
 }
 function updateFormatBar() {
-    if (!connectionReviewEditable()) {
-        hideFormatBar();
-        return;
-    }
     const sel = selectionTarget();
     const range = sel?.range ?? commentableRange();
     if (!range) {
+        if (toolbarSelection && els.formatBar.contains(document.activeElement)) return;
         hideFormatBar();
         return;
     }
+    toolbarSelection = { range: range.cloneRange(), text: '', source: renderedMarkdown };
+    els.formatBar.querySelector('[data-comment]').hidden = !connectionReviewEditable();
     // Selections across blocks or inside code can be commented on, not formatted.
     for (const el of els.formatBar.querySelectorAll('[data-format], [data-format-sep]')) el.hidden = !sel;
     if (!connectionEditable())
@@ -2663,12 +2676,18 @@ function updateFormatBar() {
     }
     els.formatBar.style.maxWidth = `${right - left}px`;
     els.formatBar.hidden = false;
+    const buttons = [...els.formatBar.querySelectorAll('button')];
+    const current =
+        buttons.find((button) => !button.hidden && (button === document.activeElement || button.tabIndex === 0)) ??
+        buttons.find((button) => !button.hidden);
+    for (const button of buttons) button.tabIndex = button === current ? 0 : -1;
     const { width, height } = els.formatBar.getBoundingClientRect();
     // Touch browsers draw their own selection menu above the text, so ours goes below the handles.
     const below = COARSE_POINTER.matches ? r.bottom + 32 : r.top - height - 8 < top ? r.bottom + 8 : null;
     const y = below !== null && below + height <= bottom ? below : r.top - height - 8;
     els.formatBar.style.top = `${Math.round(Math.max(top, Math.min(y, bottom - height)))}px`;
     els.formatBar.style.left = `${Math.round(Math.max(left, Math.min(r.left + r.width / 2 - width / 2, right - width)))}px`;
+    toolbarSelection.text = window.getSelection().toString();
 }
 document.addEventListener('selectionchange', () => {
     clearTimeout(formatTimer);
@@ -2696,7 +2715,124 @@ els.previewScroll.addEventListener('scroll', positionFormatBar, { passive: true 
 window.addEventListener('resize', positionFormatBar);
 window.visualViewport?.addEventListener('resize', positionFormatBar);
 window.visualViewport?.addEventListener('scroll', positionFormatBar);
+
+// Clip a selection to one source-mapped block, excluding a next-block boundary with no selected text.
+function selectionInBlock(range, block) {
+    const clipped = document.createRange();
+    clipped.selectNodeContents(block);
+    if (clipped.comparePoint(range.startContainer, range.startOffset) === 0)
+        clipped.setStart(range.startContainer, range.startOffset);
+    if (clipped.comparePoint(range.endContainer, range.endOffset) === 0)
+        clipped.setEnd(range.endContainer, range.endOffset);
+    return range.intersectsNode(block) && clipped.toString().trim() ? clipped : null;
+}
+
+// A selected complete block keeps its syntax. Partial endpoints map within their own block or cell.
+function copySelectionSourceRange(range) {
+    const blocks = [...els.previewArticle.querySelectorAll(':scope > .su-block[data-start]')].filter((block) =>
+        selectionInBlock(range, block),
+    );
+    if (!blocks.length) return null;
+    const boundary = (block, end) => {
+        let clipped = selectionInBlock(range, block);
+        const all = renderedText(block);
+        const before = renderedText(block, clipped.startContainer, clipped.startOffset);
+        const after = renderedText(block, clipped.endContainer, clipped.endOffset);
+        if (!before.trim() && after.trim() === all.trim()) return blockRange(block)[end ? 1 : 0];
+        const container = end ? clipped.endContainer : clipped.startContainer;
+        const element = container.nodeType === Node.ELEMENT_NODE ? container : container.parentElement;
+        const item = element.closest('li[data-start]');
+        if (item && block.contains(item)) {
+            block = item;
+            clipped = selectionInBlock(range, block);
+        }
+        const cell = element.closest('td, th');
+        if (cell && block.contains(cell)) {
+            const cellRange = selectionInBlock(range, cell);
+            block = tableSelectionBlock(cell, cellRange) ?? block;
+            clipped = selectionInBlock(range, block);
+        }
+        const code = element.closest('pre code');
+        let span;
+        if (code && block.contains(code)) {
+            const [start, stop] = blockRange(block);
+            const raw = markdown.slice(start, stop);
+            const selected = selectionInBlock(range, code);
+            span = codeSelectionSourceRange(
+                raw,
+                code.textContent,
+                renderedText(code, selected.startContainer, selected.startOffset).length,
+                renderedText(code, selected.endContainer, selected.endOffset).length,
+            );
+            if (span) span = span.map((offset) => start + offset);
+        } else {
+            const title = block.querySelector('.markdown-alert-title');
+            if (title && title.contains(container)) {
+                const [start, stop] = blockRange(block);
+                const directive = markdown.slice(start, stop).match(/\[!(?:NOTE|TIP|IMPORTANT|WARNING|CAUTION)\]/i);
+                if (directive) return end ? start + directive.index + directive[0].length : start;
+            }
+            span = selectionSourceRange({ range: clipped, block }, () => true);
+        }
+        return span?.[end ? 1 : 0] ?? null;
+    };
+    const start = boundary(blocks[0], false),
+        end = boundary(blocks.at(-1), true);
+    return start !== null && end !== null && end > start ? [start, end] : null;
+}
+
+// Code text is literal, but indented fences lose their indentation in the preview.
+function codeSelectionSourceRange(raw, text, from, to) {
+    let cursor = raw.match(/^ {0,3}(?:`{3,}|~{3,})[^\n]*\n/)?.[0].length ?? 0;
+    let offset = 0,
+        start = null,
+        end = null;
+    const lines = text.split('\n');
+    for (const [index, line] of lines.entries()) {
+        const newline = raw.indexOf('\n', cursor);
+        const stop = newline < 0 ? raw.length : newline;
+        const original = raw.slice(cursor, stop);
+        const at = stop - line.length;
+        if (!original.endsWith(line) || at < cursor) return null;
+        const length = line.length + (index < lines.length - 1 ? 1 : 0);
+        if (from >= offset && from < offset + length) start = at + from - offset;
+        if (to > offset && to <= offset + length) end = at + to - offset;
+        if (start !== null && end !== null) return [start, end];
+        offset += length;
+        cursor = stop + 1;
+    }
+    return null;
+}
+
+function copySelection(source) {
+    const live = commentableRange();
+    const saved = toolbarSelection;
+    // A second selection can be activated before the selectionchange debounce updates the toolbar.
+    const same =
+        live &&
+        saved &&
+        ['startContainer', 'startOffset', 'endContainer', 'endOffset'].every((key) => live[key] === saved.range[key]);
+    const selected =
+        live && !same ? { range: live, text: window.getSelection().toString(), source: renderedMarkdown } : saved;
+    if (!selected || !selected.range.startContainer.isConnected || !selected.range.endContainer.isConnected) return;
+    if (selected.source !== renderedMarkdown || !previewInSync()) {
+        toast('The selection changed. Select the text again.');
+        return;
+    }
+    const span = source ? copySelectionSourceRange(selected.range) : null;
+    if (source && !span) {
+        toast('Could not find the selected text in the source. Use Source to copy it.');
+        return;
+    }
+    void copyText(source ? markdown.slice(...span) : selected.text, source);
+}
+
 function formatBarAction(target) {
+    const copy = target.closest('[data-copy-selection]');
+    if (copy) {
+        copySelection(copy.dataset.copySelection === 'source');
+        return;
+    }
     if (target.closest('[data-comment]')) {
         startDraft();
         return;
@@ -2712,6 +2848,25 @@ els.formatBar.addEventListener('pointerup', (e) => {
     if (e.pointerType !== 'mouse') formatBarAction(e.target);
 });
 els.formatBar.addEventListener('click', (e) => formatBarAction(e.target));
+els.formatBar.addEventListener('focusout', () => setTimeout(updateFormatBar, 0));
+els.formatBar.addEventListener('keydown', (e) => {
+    const buttons = [...els.formatBar.querySelectorAll('button')].filter((button) => !button.hidden);
+    const index = buttons.indexOf(document.activeElement);
+    const direction = getComputedStyle(els.formatBar).direction === 'rtl' ? -1 : 1;
+    const step = e.key === 'ArrowRight' ? direction : e.key === 'ArrowLeft' ? -direction : 0;
+    const next =
+        e.key === 'Home'
+            ? 0
+            : e.key === 'End'
+              ? buttons.length - 1
+              : step
+                ? (index + step + buttons.length) % buttons.length
+                : -1;
+    if (next < 0) return;
+    e.preventDefault();
+    for (const button of buttons) button.tabIndex = button === buttons[next] ? 0 : -1;
+    buttons[next]?.focus();
+});
 
 // ---- Review comments ----
 // Threads anchor to the rendered text by quote plus surrounding context (like the
@@ -4028,6 +4183,7 @@ document.addEventListener('keydown', (e) => {
         }
         if (!els.formatBar.hidden) {
             window.getSelection()?.removeAllRanges();
+            hideFormatBar();
             return;
         }
         if (activeThread) {

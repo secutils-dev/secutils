@@ -690,6 +690,15 @@ test('Sync keeps a legacy folder token selected and lets you save it from the ma
 });
 
 test('a read-only GitHub document can be copied or disconnected without modifying GitHub', async ({ page }) => {
+  await page.addInitScript(() => {
+    Object.defineProperty(navigator, 'clipboard', {
+      value: {
+        writeText: async (text: string) => {
+          (window as { __readonlyCopy?: string }).__readonlyCopy = text;
+        },
+      },
+    });
+  });
   const commit = '1'.repeat(40),
     tree = '2'.repeat(40),
     blob = '3'.repeat(40);
@@ -745,6 +754,21 @@ test('a read-only GitHub document can be copied or disconnected without modifyin
   await expect(badge).toBeVisible();
   await expect(badge).toHaveText('Read-only');
   await expect(badge).toHaveAttribute('data-tooltip', /enable write access in Sync/);
+  await page.locator('#previewArticle h1').evaluate((heading) => {
+    const range = document.createRange();
+    range.selectNodeContents(heading);
+    getSelection()!.removeAllRanges();
+    getSelection()!.addRange(range);
+  });
+  const selectionBar = page.getByRole('toolbar', { name: 'Format selection' });
+  await expect(selectionBar).toBeVisible();
+  await expect(selectionBar.getByRole('button')).toHaveCount(2);
+  await expect(selectionBar.getByRole('button', { name: 'Comment', exact: true })).toBeHidden();
+  await selectionBar.getByRole('button', { name: 'Copy source', exact: true }).click();
+  await expect(page.locator('#toast')).toHaveText('Copied source');
+  expect(await page.evaluate(() => (window as { __readonlyCopy?: string }).__readonlyCopy)).toBe(text);
+  await expect(badge).toBeVisible();
+  await page.keyboard.press('Escape');
   const copy = page.getByRole('button', { name: 'Make a copy', exact: true });
   await copy.click();
   await expect(page.getByRole('link', { name: 'Notes (copy)', exact: true })).toBeVisible();

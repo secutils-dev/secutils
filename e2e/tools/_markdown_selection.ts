@@ -122,15 +122,15 @@ export function selectionToolbarTests(load: (page: Page, markdown: string) => Pr
         await expect(bar).toBeHidden();
 
         const cases = [
-          { start: 'pre code.language-text', buttons: 1 },
-          { start: 'pre code.language-js', buttons: 1 },
-          { start: 'pre:not([data-lang]) code', buttons: 1 },
-          { start: 'table', end: '.su-block:last-child p', buttons: 1 },
-          { start: '.su-block:first-child p', end: '.su-block:last-child p', buttons: 1 },
-          { start: 'td', buttons: 6 },
-          { start: '.su-block:first-child p', buttons: 6 },
+          { start: 'pre code.language-text', buttons: 3 },
+          { start: 'pre code.language-js', buttons: 3 },
+          { start: 'pre:not([data-lang]) code', buttons: 3 },
+          { start: 'table', end: '.su-block:last-child p', buttons: 3 },
+          { start: '.su-block:first-child p', end: '.su-block:last-child p', buttons: 3 },
+          { start: 'td', buttons: 8 },
+          { start: '.su-block:first-child p', buttons: 8 },
           // Shrink again after showing the full toolbar, without stale width or gaps.
-          { start: 'pre code.language-text', buttons: 1 },
+          { start: 'pre code.language-text', buttons: 3 },
         ];
         for (const { start, end = start, buttons } of cases) {
           await test.step(`select ${start}${end !== start ? ` through ${end}` : ''}`, async () => {
@@ -335,7 +335,7 @@ export function alertSelectionTests(load: (page: Page, markdown: string) => Prom
       await expect.poll(() => source(page)).toBe(md);
     });
 
-    test('generated titles and selections crossing a title offer only Comment', async ({ page }) => {
+    test('generated titles and selections crossing a title offer copy and Comment actions', async ({ page }) => {
       const md = 'Plain words here.\n\n> [!CAUTION]\n> Keep this body.\n';
       await load(page, md);
       const alert = page.locator('#previewArticle .markdown-alert');
@@ -349,7 +349,9 @@ export function alertSelectionTests(load: (page: Page, markdown: string) => Prom
         });
         const bar = page.getByRole('toolbar', { name: 'Format selection' });
         await expect(bar).toBeVisible();
-        await expect(bar.getByRole('button')).toHaveCount(1);
+        await expect(bar.getByRole('button')).toHaveCount(3);
+        await expect(bar.getByRole('button', { name: 'Copy text', exact: true })).toBeVisible();
+        await expect(bar.getByRole('button', { name: 'Copy source', exact: true })).toBeVisible();
         await expect(bar.getByRole('button', { name: 'Comment', exact: true })).toBeVisible();
         await expect.poll(() => source(page)).toBe(md);
       }

@@ -157,7 +157,7 @@ body.su-view-edit #editorMount { display: block; }
 #blockGripBtn.su-grip-dragging { cursor: grabbing; }
 .block-drop-line { position: absolute; z-index: 5; height: 2px; border-radius: 1px; background: var(--primary); pointer-events: none; }
 .preview-article .su-dragging { opacity: .4; }
-/* Override the shared menu sizing even when only Comment is visible. */
+/* Override the shared menu sizing when only the copy and Comment actions are visible. */
 .export-menu.format-bar { position: fixed; z-index: 150; display: flex; flex-wrap: wrap; gap: 2px; min-width: 0; padding: 4px; transition-property: none; }
 .format-bar button { min-width: 28px; height: 28px; padding: 0 6px; border: none; border-radius: 6px; background: none; color: var(--text); font: 14px var(--font); cursor: pointer; }
 .format-bar button:hover { background: var(--surface-hover); }
@@ -165,7 +165,7 @@ body.su-view-edit #editorMount { display: block; }
 .format-bar code { font: 12px var(--mono); }
 .format-bar button svg { vertical-align: middle; }
 .format-sep { width: 1px; margin: 4px 2px; background: var(--border); }
-.format-bar[hidden], .format-sep[hidden] { display: none; }
+.format-bar[hidden], .format-bar button[hidden], .format-sep[hidden] { display: none; }
 @media (pointer: coarse) { .format-bar button { min-width: 44px; height: 44px; } }
 .block-handle button { width: 24px; height: 24px; padding: 4px; border: none; border-radius: 4px; background: none; color: var(--text-muted); cursor: pointer; display: inline-flex; align-items: center; justify-content: center; }
 .block-handle button:hover, .block-handle button[aria-expanded="true"] { background: var(--surface-hover); color: var(--text); }

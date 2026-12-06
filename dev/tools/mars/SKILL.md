@@ -239,6 +239,7 @@ Use this reference when the user asks how to do a task in MARS. Each row is one 
 |------|-------|-------|
 | Read and edit | **Preview**, **Source**, or double-click a block in Preview | The header shows **Saved** after an edit. |
 | Copy a block | Preview > block actions > **Copy text** or **Copy source** | **Copy text** copies rendered text. **Copy source** keeps the block's Markdown syntax and indentation. A heading copies only its heading source. |
+| Copy a selection | Select text in Preview > **Copy text** or **Copy source** | Both buttons support multiple blocks and code. **Copy source** retains the selected Markdown span. Copying works in read-only documents and does not change them. |
 | Show or hide documents | Header > **Toggle documents sidebar** | The latest docked choice survives resizing and reloads. The narrow-screen overlay does not change that choice. |
 | Sort documents | Sidebar > **Sidebar options** > **Sort by** | **Manual** (default) keeps the drag-and-drop order. **Name** and **Modification time** apply only to the sidebar of this browser. In a sorted view, a drag moves a document into a folder only. |
 | Create or import at the top level | Documents sidebar > **+** | The selected folder and the default folder do not affect these actions. |

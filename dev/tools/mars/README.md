@@ -93,6 +93,9 @@ An HTML file that MARS exported with embedded source opens as editable Markdown.
 - The block actions menu offers **Copy text** for rendered text and **Copy source** for the block's Markdown.
   **Copy source** keeps formatting markers, code fences, and indentation. A heading copies only the heading, not its section.
 - The selection toolbar applies bold, italic, strikethrough, highlight, and inline code. `Ctrl/Cmd+Z` reverts an edit.
+- The selection toolbar also offers **Copy text** and **Copy source**, including selections across multiple blocks and inside code.
+  **Copy source** keeps complete selected blocks and the Markdown between partial endpoints. Copying does not change the document.
+  The copy buttons remain available in read-only documents. Comment and formatting actions still require their existing permissions.
 - When a document comes back with new text, **Review changes** marks added and edited blocks until you click **Mark reviewed**.
 - To restore parts of your earlier copy, open **Compare changes** in the review bar. Select **Keep previous** for each section you want back.
   Click **Finish review** to save your choices and mark the document as reviewed.

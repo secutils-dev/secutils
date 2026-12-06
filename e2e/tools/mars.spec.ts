@@ -10,6 +10,7 @@ import { previewLinkTests } from './_markdown_links';
 import { readingWidthTests } from './_markdown_reading_width';
 import { alertSelectionTests, listItemTests, selectionToolbarTests, sourceSelectionTests } from './_markdown_selection';
 import { indexingTests } from './_mars_indexing';
+import { selectionCopyTests } from './_mars_selection_copy';
 import { test } from './_mars_test';
 import { mermaidNavigationTests } from './_mermaid_navigation';
 import { mermaidRenderingTests } from './_mermaid_rendering';
@@ -118,6 +119,10 @@ test.describe(`${tool.name} (${tool.path})`, () => {
     await newDoc(page, markdown);
   });
   indexingTests(tool.path);
+  selectionCopyTests(async (page, markdown) => {
+    await page.goto(tool.path);
+    await newDoc(page, markdown);
+  });
   mermaidNavigationTests(async (page, markdown) => {
     await page.goto(tool.path);
     await newDoc(page, markdown);
