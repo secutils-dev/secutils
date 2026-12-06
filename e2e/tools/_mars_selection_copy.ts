@@ -72,6 +72,39 @@ const source = (page: Page) =>
 /** Selection-copy regressions use the actual preview ranges and the existing MARS document loader. */
 export function selectionCopyTests(load: (page: Page, markdown: string) => Promise<void>) {
   test.describe('selection toolbar copying', () => {
+    test('copy glyphs stay centered with a Markdown mark inside the front copy square', async ({ page }) => {
+      await load(page, '# Icon alignment\n\nSelected words.');
+      for (const theme of ['light', 'dark']) {
+        await page.evaluate((value) => document.documentElement.setAttribute('data-theme', value), theme);
+        for (const width of [1280, 390, 320]) {
+          await page.setViewportSize({ width, height: 800 });
+          for (const fontSize of [14, 20]) {
+            await page.locator('#formatBar').evaluate((bar, size) => {
+              for (const button of bar.querySelectorAll('button')) button.style.fontSize = `${size}px`;
+            }, fontSize);
+            await selectContents(page, '#previewArticle p');
+            for (const name of ['Copy text', 'Copy source', 'Comment']) {
+              const button = page.locator('#formatBar').getByRole('button', { name, exact: true });
+              const { outer, glyph } = await button.evaluate((element) => ({
+                outer: element.getBoundingClientRect().toJSON(),
+                glyph: element.querySelector('svg')!.getBoundingClientRect().toJSON(),
+              }));
+              expect(glyph.x + glyph.width / 2).toBeCloseTo(outer.x + outer.width / 2, 2);
+              expect(glyph.y + glyph.height / 2).toBeCloseTo(outer.y + outer.height / 2, 2);
+              await expect(button.locator('svg')).toHaveAttribute('aria-hidden', 'true');
+            }
+            const mark = page.locator('#formatBar [data-copy-selection="source"] .mars-markdown-mark');
+            const bounds = await mark.evaluate((element) => {
+              const { x, y, width, height } = (element as SVGGraphicsElement).getBBox();
+              return { x, y, width, height };
+            });
+            expect(bounds).toEqual({ x: 6.5, y: 4.25, width: 7, height: 3.5 });
+            await expect(mark.locator('path')).toHaveCount(2);
+          }
+        }
+      }
+    });
+
     test('copies complete mixed blocks as text or unchanged Markdown without comment limits', async ({ page }) => {
       await captureClipboard(page);
       const md = [

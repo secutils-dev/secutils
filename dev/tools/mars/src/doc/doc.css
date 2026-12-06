@@ -159,11 +159,10 @@ body.su-view-edit #editorMount { display: block; }
 .preview-article .su-dragging { opacity: .4; }
 /* Override the shared menu sizing when only the copy and Comment actions are visible. */
 .export-menu.format-bar { position: fixed; z-index: 150; display: flex; flex-wrap: wrap; gap: 2px; min-width: 0; padding: 4px; transition-property: none; }
-.format-bar button { min-width: 28px; height: 28px; padding: 0 6px; border: none; border-radius: 6px; background: none; color: var(--text); font: 14px var(--font); cursor: pointer; }
+.format-bar button { display: inline-flex; align-items: center; justify-content: center; min-width: 28px; height: 28px; padding: 0 6px; border: none; border-radius: 6px; background: none; color: var(--text); font: 14px var(--font); cursor: pointer; }
 .format-bar button:hover { background: var(--surface-hover); }
 .format-bar mark { background: var(--hl-bg); color: var(--hl-text); padding: 0 3px; border-radius: 3px; }
 .format-bar code { font: 12px var(--mono); }
-.format-bar button svg { vertical-align: middle; }
 .format-sep { width: 1px; margin: 4px 2px; background: var(--border); }
 .format-bar[hidden], .format-bar button[hidden], .format-sep[hidden] { display: none; }
 @media (pointer: coarse) { .format-bar button { min-width: 44px; height: 44px; } }

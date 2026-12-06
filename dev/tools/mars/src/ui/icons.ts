@@ -12,6 +12,14 @@ const syncMark = (y: number, size = 6) =>
 const composite = (paths: string) =>
     `<svg class="eui-icon" xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 16 16" fill="currentColor" aria-hidden="true">${paths}</svg>`;
 
+/** EUI copy squares with a font-independent Markdown M and down arrow inside the front square. */
+export function copyMarkdownIcon() {
+    // The front square's interior is [6, 14] × [2, 10]. Center the mark at (10, 6).
+    const markdown =
+        '<g class="mars-markdown-mark"><path d="M6.5 7.75v-3.5h1L8.5 5.5l1-1.25h1v3.5h-1v-2l-1 1.25-1-1.25v2z"/><path d="M12.25 7.75 11 6.25h.75v-2h1v2h.75z"/></g>';
+    return composite(ICONS.copy + markdown);
+}
+
 /** GitHub mark with a lock overlay for folders that cannot publish changes. */
 export function githubIcon(readOnly: boolean) {
     const mark = `<g transform="scale(.5)">${ICONS.logoGithub}</g>`;
