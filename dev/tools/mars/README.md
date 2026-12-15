@@ -96,6 +96,9 @@ An HTML file that MARS exported with embedded source opens as editable Markdown.
 - The selection toolbar also offers **Copy text** and **Copy source**, including selections across multiple blocks and inside code.
   **Copy source** keeps complete selected blocks and the Markdown between partial endpoints. Copying does not change the document.
   The copy buttons remain available in read-only documents. Comment and formatting actions still require their existing permissions.
+- When a selection spans several blocks, or several items of one list, the selection toolbar also shows **Delete selected blocks**.
+  `Delete` or `Backspace` does the same. Each touched block is deleted as a whole, as one edit that `Ctrl/Cmd+Z` or the toast's **Undo** reverts.
+  A heading deletes only the heading, not its section. A table takes its column-width comment with it.
 - When a document comes back with new text, **Review changes** marks added and edited blocks until you click **Mark reviewed**.
 - To restore parts of your earlier copy, open **Compare changes** in the review bar. Select **Keep previous** for each section you want back.
   Click **Finish review** to save your choices and mark the document as reviewed.

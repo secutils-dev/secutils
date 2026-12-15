@@ -1821,9 +1821,9 @@ const sectionRange = (heading) => [
 ];
 const targetRange = (el) => (isHeadingBlock(el) ? sectionRange(el) : blockRange(el));
 
-function previewInSync() {
+function previewInSync(quiet = false) {
     if (markdown === renderedMarkdown) return true;
-    toast('The preview is updating. Try again in a moment.');
+    if (!quiet) toast('The preview is updating. Try again in a moment.');
     return false;
 }
 
@@ -1883,14 +1883,28 @@ function undoEdit(redo = false) {
     toast(redo ? 'Redone' : 'Undone');
 }
 
-// Removes [start, end) and collapses the blank lines left at the seam.
-function deleteSource(start, end, anchor) {
-    const lead = markdown.slice(0, start).match(/\n*$/)[0].length;
-    const trail = markdown.slice(end).match(/^\n*/)[0].length;
+// The splice that removes [start, end) from `text` and collapses the blank lines left at the seam.
+function deletionSplice(text, start, end) {
+    const lead = text.slice(0, start).match(/\n*$/)[0].length;
+    const trail = text.slice(end).match(/^\n*/)[0].length;
     const from = start - lead,
         to = end + trail;
-    const seam = from === 0 ? 0 : to === markdown.length ? 1 : Math.min(lead + trail, 2);
-    editSource(from, to, '\n'.repeat(seam), anchor);
+    const seam = from === 0 ? 0 : to === text.length ? 1 : Math.min(lead + trail, 2);
+    return [from, to, '\n'.repeat(seam)];
+}
+
+function deleteSource(start, end, anchor) {
+    editSource(...deletionSplice(markdown, start, end), anchor);
+}
+
+// Removes each disjoint [start, end) range, last first so earlier offsets stay valid.
+// Source between the ranges, such as link definitions, is kept.
+function deleteSourceRanges(text, ranges) {
+    for (const [start, end] of [...ranges].sort((a, b) => b[0] - a[0])) {
+        const [from, to, seam] = deletionSplice(text, start, end);
+        text = `${text.slice(0, from)}${seam}${text.slice(to)}`;
+    }
+    return text;
 }
 
 function deleteTarget(el) {
@@ -2656,6 +2670,8 @@ function updateFormatBar() {
     }
     toolbarSelection = { range: range.cloneRange(), text: '', source: renderedMarkdown };
     els.formatBar.querySelector('[data-comment]').hidden = !connectionReviewEditable();
+    els.formatBar.querySelector('[data-delete-selection]').hidden =
+        !connectionEditable() || !previewInSync(true) || !selectedBlocks(range);
     // Selections across blocks or inside code can be commented on, not formatted.
     for (const el of els.formatBar.querySelectorAll('[data-format], [data-format-sep]')) el.hidden = !sel;
     if (!connectionEditable())
@@ -2804,7 +2820,9 @@ function codeSelectionSourceRange(raw, text, from, to) {
     return null;
 }
 
-function copySelection(source) {
+// The live selection, or the toolbar's saved one after focus moved to a toolbar button.
+// Null with a toast when the preview changed since the selection was made.
+function toolbarRange() {
     const live = commentableRange();
     const saved = toolbarSelection;
     // A second selection can be activated before the selectionchange debounce updates the toolbar.
@@ -2814,11 +2832,18 @@ function copySelection(source) {
         ['startContainer', 'startOffset', 'endContainer', 'endOffset'].every((key) => live[key] === saved.range[key]);
     const selected =
         live && !same ? { range: live, text: window.getSelection().toString(), source: renderedMarkdown } : saved;
-    if (!selected || !selected.range.startContainer.isConnected || !selected.range.endContainer.isConnected) return;
+    if (!selected || !selected.range.startContainer.isConnected || !selected.range.endContainer.isConnected)
+        return null;
     if (selected.source !== renderedMarkdown || !previewInSync()) {
         toast('The selection changed. Select the text again.');
-        return;
+        return null;
     }
+    return selected;
+}
+
+function copySelection(source) {
+    const selected = toolbarRange();
+    if (!selected) return;
     const span = source ? copySelectionSourceRange(selected.range) : null;
     if (source && !span) {
         toast('Could not find the selected text in the source. Use Source to copy it.');
@@ -2827,7 +2852,41 @@ function copySelection(source) {
     void copyText(source ? markdown.slice(...span) : selected.text, source);
 }
 
+// Whole blocks that a selection touches, when it touches more than one. A selection inside one
+// top-level list resolves to its top-level items. Headings act on themselves, not their sections.
+function selectedBlocks(range) {
+    const blocks = [...els.previewArticle.querySelectorAll(':scope > .su-block[data-start]')].filter((block) =>
+        selectionInBlock(range, block),
+    );
+    if (blocks.length > 1) return blocks;
+    const items = blocks.length
+        ? [...blocks[0].querySelectorAll(':scope > :is(ul, ol) > li[data-start]')].filter((item) =>
+              selectionInBlock(range, item),
+          )
+        : [];
+    return items.length > 1 ? items : null;
+}
+
+function deleteSelection() {
+    if (!connectionEditable()) return;
+    const selected = toolbarRange();
+    const blocks = selected && selectedBlocks(selected.range);
+    if (!blocks) return;
+    const next = deleteSourceRanges(markdown, blocks.map(blockRange));
+    window.getSelection()?.removeAllRanges();
+    hideFormatBar();
+    editSource(0, markdown.length, next, blocks[0]);
+    toast(`${blocks.length} ${blocks[0].matches('li') ? 'items' : 'blocks'} deleted`, {
+        label: 'Undo',
+        run: () => undoEdit(),
+    });
+}
+
 function formatBarAction(target) {
+    if (target.closest('[data-delete-selection]')) {
+        deleteSelection();
+        return;
+    }
     const copy = target.closest('[data-copy-selection]');
     if (copy) {
         copySelection(copy.dataset.copySelection === 'source');
@@ -4208,6 +4267,22 @@ document.addEventListener('keydown', (e) => {
             moveTarget(target, e.key === 'ArrowUp' ? -1 : 1);
         }
         return;
+    }
+    if (
+        previewKeys &&
+        !mod &&
+        !e.altKey &&
+        (e.key === 'Delete' || e.key === 'Backspace') &&
+        connectionEditable() &&
+        markdown === renderedMarkdown
+    ) {
+        const range =
+            commentableRange() ?? (els.formatBar.contains(document.activeElement) ? toolbarSelection?.range : null);
+        if (range && selectedBlocks(range)) {
+            e.preventDefault();
+            deleteSelection();
+            return;
+        }
     }
     if (!mod) return;
     if (e.altKey && e.code === 'KeyM') {

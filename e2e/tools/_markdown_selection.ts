@@ -125,8 +125,9 @@ export function selectionToolbarTests(load: (page: Page, markdown: string) => Pr
           { start: 'pre code.language-text', buttons: 3 },
           { start: 'pre code.language-js', buttons: 3 },
           { start: 'pre:not([data-lang]) code', buttons: 3 },
-          { start: 'table', end: '.su-block:last-child p', buttons: 3 },
-          { start: '.su-block:first-child p', end: '.su-block:last-child p', buttons: 3 },
+          // Multi-block selections add Delete selected blocks.
+          { start: 'table', end: '.su-block:last-child p', buttons: 4 },
+          { start: '.su-block:first-child p', end: '.su-block:last-child p', buttons: 4 },
           { start: 'td', buttons: 8 },
           { start: '.su-block:first-child p', buttons: 8 },
           // Shrink again after showing the full toolbar, without stale width or gaps.

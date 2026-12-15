@@ -121,7 +121,7 @@ export function selectionCopyTests(load: (page: Page, markdown: string) => Promi
       await selectContents(page, '#previewArticle');
       const selected = await page.evaluate(() => getSelection()!.toString());
       const bar = page.locator('#formatBar');
-      await expect(bar.getByRole('button')).toHaveCount(3);
+      await expect(bar.getByRole('button')).toHaveCount(4);
       await bar.getByRole('button', { name: 'Copy text', exact: true }).click();
       await expect(page.locator('#toast')).toHaveText('Copied text');
       expect(await copied(page)).toBe(selected);
@@ -247,6 +247,90 @@ export function selectionCopyTests(load: (page: Page, markdown: string) => Promi
       await page.locator('#formatBar').getByRole('button', { name: 'Copy source', exact: true }).click();
       await expect(page.locator('#toast')).toHaveText('Copied source');
       expect(await page.evaluate(() => navigator.clipboard.readText())).toBe(md);
+    });
+  });
+
+  test.describe('selection toolbar deletion', () => {
+    const deleteButton = (page: Page) =>
+      page.locator('#formatBar').getByRole('button', { name: 'Delete selected blocks', exact: true });
+
+    test('one block keeps the button hidden; several blocks delete as one undoable edit', async ({ page }) => {
+      const md = '# Delete\n\nFirst **block**.\n\n[ref]: https://example.com\n\nSecond block.\n\nThird block.';
+      await load(page, md);
+      await selectContents(page, '#previewArticle .su-block:nth-child(2) p');
+      await expect(deleteButton(page)).toBeHidden();
+      await page.keyboard.press('Delete');
+      expect(await source(page)).toBe(md);
+      await selectPart(
+        page,
+        { selector: '#previewArticle .su-block:nth-child(2) p', text: 'block', offset: 2 },
+        { selector: '#previewArticle .su-block:nth-child(4) p', text: 'Second', offset: 3 },
+      );
+      await expect(deleteButton(page)).toBeVisible();
+      await deleteButton(page).click();
+      await expect(page.locator('#toast')).toContainText('2 blocks deleted');
+      await expect.poll(() => source(page)).toBe('# Delete\n\n[ref]: https://example.com\n\nThird block.');
+      await expect(page.locator('#formatBar')).toBeHidden();
+      await page.locator('#toast').getByRole('button', { name: 'Undo' }).click();
+      await expect.poll(() => source(page)).toBe(md);
+    });
+
+    for (const key of ['Delete', 'Backspace']) {
+      test(`${key} deletes the selected blocks, including a table with its layout comment`, async ({ page }) => {
+        const md =
+          '# Keys\n\nBefore.\n\n<!-- su-table {"v":1,"cols":[0.25,0.75]} -->\n| A | B |\n| --- | --- |\n| 1 | 2 |\n\nAfter.';
+        await load(page, md);
+        await selectPart(
+          page,
+          { selector: '#previewArticle p', text: 'Before.', offset: 0 },
+          { selector: '#previewArticle table', text: '2', offset: 1 },
+        );
+        await page.keyboard.press(key);
+        await expect.poll(() => source(page)).toBe('# Keys\n\nAfter.');
+        await page.keyboard.press('ControlOrMeta+z');
+        await expect.poll(() => source(page)).toBe(md);
+      });
+    }
+
+    test('a selection inside one list deletes the touched items and keeps the rest', async ({ page }) => {
+      await load(page, '# List\n\n- one\n- two\n  - nested\n- three\n\nAfter.');
+      await selectPart(
+        page,
+        { selector: '#previewArticle li:nth-child(1)', text: 'one', offset: 1 },
+        { selector: '#previewArticle li:nth-child(2)', text: 'nested', offset: 2 },
+      );
+      await deleteButton(page).click();
+      await expect(page.locator('#toast')).toContainText('2 items deleted');
+      await expect.poll(() => source(page)).toBe('# List\n\n- three\n\nAfter.');
+    });
+
+    test('keyboard focus on the toolbar keeps the selection for deletion', async ({ page }) => {
+      await load(page, '# Focus\n\nOne.\n\nTwo.\n\nThree.');
+      await selectContents(page, '#previewArticle');
+      const bar = page.locator('#formatBar');
+      await bar.getByRole('button', { name: 'Copy text', exact: true }).focus();
+      await page.keyboard.press('End');
+      await expect(deleteButton(page)).toBeFocused();
+      await page.keyboard.press('Enter');
+      await expect.poll(() => source(page)).toBe('');
+    });
+  });
+
+  test.describe('selection toolbar deletion by touch', () => {
+    test.use({ hasTouch: true });
+    test('the delete button works on a narrow touch viewport', async ({ page }) => {
+      await load(page, '# Touch\n\nOne.\n\nTwo.\n\nKeep.');
+      await page.setViewportSize({ width: 390, height: 800 });
+      await selectPart(
+        page,
+        { selector: '#previewArticle .su-block:nth-child(2) p', text: 'One.', offset: 0 },
+        { selector: '#previewArticle .su-block:nth-child(3) p', text: 'Two.', offset: 4 },
+      );
+      const button = page.locator('#formatBar').getByRole('button', { name: 'Delete selected blocks', exact: true });
+      const box = await button.boundingBox();
+      expect(box!.width).toBeGreaterThanOrEqual(44);
+      await button.tap();
+      await expect.poll(() => source(page)).toBe('# Touch\n\nKeep.');
     });
   });
 

@@ -161,7 +161,7 @@ test('block copies keep rendered-text behavior and report clipboard rejection fo
 
 test('partial code copy ranges skip fence metadata and retain literal syntax and indentation between lines', () => {
     const span = runInNewContext(
-        `(${section(viewer, 'function codeSelectionSourceRange', 'function copySelection(source)')})`,
+        `(${section(viewer, 'function codeSelectionSourceRange', '// The live selection, or the toolbar')})`,
     );
     assert.deepEqual(Array.from(span('```same\nsame\nlast\n```', 'same\nlast\n', 0, 4)), [8, 12]);
     const raw = '    first\n    **literal**\n    last';
@@ -169,6 +169,20 @@ test('partial code copy ranges skip fence metadata and retain literal syntax and
     const selected = span(raw, text, 2, 17);
     assert.equal(raw.slice(...selected), 'rst\n    **literal**');
     assert.equal(span('```js\nwrong\n```', 'different\n', 0, 4), null);
+});
+
+test('batch deletion removes each block range, collapses seams, and keeps source between ranges', () => {
+    const remove = runInNewContext(
+        `${section(viewer, '// The splice that removes', 'function deleteSource(')}\n${section(viewer, '// Removes each disjoint', 'function deleteTarget')}\ndeleteSourceRanges`,
+    );
+    const md = '# Title\n\nFirst.\n\n[ref]: https://example.com\n\nSecond.\n\nThird.\n';
+    const at = (s: string) => [md.indexOf(s), md.indexOf(s) + s.length];
+    assert.equal(remove(md, [at('Second.'), at('First.')]), '# Title\n\n[ref]: https://example.com\n\nThird.\n');
+    assert.equal(remove(md, [at('# Title'), at('First.')]), '[ref]: https://example.com\n\nSecond.\n\nThird.\n');
+    assert.equal(remove(md, [at('Second.'), at('Third.')]), '# Title\n\nFirst.\n\n[ref]: https://example.com\n');
+    const list = '- one\n- two\n- three\n\nAfter.';
+    const item = (s: string) => [list.indexOf(s), list.indexOf(s) + s.length];
+    assert.equal(remove(list, [item('- one'), item('- two')]), '- three\n\nAfter.');
 });
 
 test('renumbering preserves nested text and code while adjusting continuation columns', () => {
