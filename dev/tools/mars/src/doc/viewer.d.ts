@@ -151,6 +151,8 @@ export function closeDocument(): void;
  * draft and block editor and closes Find. A switch to Source cancels the current input operation.
  */
 export function setViewMode(mode: 'preview' | 'edit'): void;
+/** The active view. Use `isEditing()` separately for block and table-cell editors in Preview. */
+export function getViewMode(): 'preview' | 'edit';
 /**
  * Commits an open block or cell editor, hands unsaved changes to `host.persist`, and waits for
  * that call and for queued file writes.

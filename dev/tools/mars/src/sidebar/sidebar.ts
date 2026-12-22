@@ -45,8 +45,13 @@ import { showGitHubConflict } from '../github/conflict-dialog.ts';
 import { changeGitHubFiles } from '../github/files.ts';
 import { reviewGitHubChanges } from '../github/pending-dialog.ts';
 import { writablePath } from '../github/api.ts';
+import { createDocumentNavigation } from './navigation.ts';
 
 const tree = $('tree');
+const renderDocumentNavigation = createDocumentNavigation(tree, async (row) => {
+    const n = rowNode(row);
+    if (n) await activate(n, row);
+});
 const filterInput = $<HTMLInputElement>('sbFilter');
 /** At this width or less the sidebar is an overlay with a backdrop, and it starts collapsed. */
 const NARROW = matchMedia('(max-width: 900px)');
@@ -401,6 +406,7 @@ export function render() {
     if (!input) tree.scrollTop = scrollTop;
     const focus = focusTarget(rowEl(focusId ?? app.state.currentId) ?? tree.querySelector<HTMLElement>('.tree-row'));
     if (focus) focus.tabIndex = 0;
+    renderDocumentNavigation();
     renderCrumbs();
     renderUsage();
 }

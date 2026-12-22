@@ -280,6 +280,11 @@
         <main class="mars-main">
             <div class="toolbar">
                 <div class="toolbar-left">
+                    <div id="documentNavigation" class="document-navigation" role="group" aria-label="Document navigation" hidden>
+                        <button id="previousDocument" type="button" class="icon-btn" aria-label="Previous document" aria-disabled="true" aria-keyshortcuts="ArrowLeft" data-tooltip="Previous document (←)"><span data-icon="chevronRight"></span></button>
+                        <button id="nextDocument" type="button" class="icon-btn" aria-label="Next document" aria-disabled="true" aria-keyshortcuts="ArrowRight" data-tooltip="Next document (→)"><span data-icon="chevronRight"></span></button>
+                        <span id="documentNavigationStatus" class="sr-only" role="status" aria-live="polite"></span>
+                    </div>
                     <span id="docStats" class="stats-text">empty</span>
                     <span id="documentAccess" class="permission-badge" role="status" aria-live="polite" hidden></span>
                     <button id="githubCopyBtn" class="btn btn-xs" type="button" title="Make an independent copy in your library" hidden><span data-icon="copy"></span>Make a copy</button>

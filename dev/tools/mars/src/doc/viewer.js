@@ -1667,6 +1667,8 @@ window.__suEditorReady = () => {
 };
 
 // ---- View mode (preview / source) ----
+/** The active view. Preview can still contain a block or table-cell editor. */
+export const getViewMode = () => viewMode;
 export function setViewMode(mode) {
     if (mode === 'edit') cancelInput();
     if (mode !== 'preview') {

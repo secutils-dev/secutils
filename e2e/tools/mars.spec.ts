@@ -10,6 +10,7 @@ import { previewLinkTests } from './_markdown_links';
 import { readingWidthTests } from './_markdown_reading_width';
 import { alertSelectionTests, listItemTests, selectionToolbarTests, sourceSelectionTests } from './_markdown_selection';
 import { indexingTests } from './_mars_indexing';
+import { documentNavigationTests } from './_mars_navigation';
 import { selectionCopyTests } from './_mars_selection_copy';
 import { test } from './_mars_test';
 import { mermaidNavigationTests } from './_mermaid_navigation';
@@ -106,6 +107,7 @@ function freshContext(browser: Browser): Promise<BrowserContext> {
 }
 
 test.describe(`${tool.name} (${tool.path})`, () => {
+  documentNavigationTests(tool.path);
   readingWidthTests(async (page, markdown) => {
     await page.goto(tool.path);
     await newDoc(page, markdown);

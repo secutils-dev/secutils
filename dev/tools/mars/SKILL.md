@@ -238,6 +238,7 @@ Use this reference when the user asks how to do a task in MARS. Each row is one 
 | Task | Where | Facts |
 |------|-------|-------|
 | Read and edit | **Preview**, **Source**, or double-click a block in Preview | The header shows **Saved** after an edit. |
+| Browse documents | **Preview** > previous/next toolbar arrows, or `←` / `→` | Follows visible sidebar order and search results. Skips collapsed contents and stops at the ends. Shortcuts preserve editors, selections, menus, and widgets. |
 | Copy a block | Preview > block actions > **Copy text** or **Copy source** | **Copy text** copies rendered text. **Copy source** keeps the block's Markdown syntax and indentation. A heading copies only its heading source. |
 | Copy a selection | Select text in Preview > **Copy text** or **Copy source** | Both buttons support multiple blocks and code. **Copy source** retains the selected Markdown span. Copying works in read-only documents and does not change them. |
 | Delete several blocks | Select across blocks in Preview > **Delete selected blocks**, or press `Delete` or `Backspace` | Shown when the selection touches more than one block or list item. Every touched block is deleted whole, in one undoable edit. A heading deletes only itself, not its section. |
