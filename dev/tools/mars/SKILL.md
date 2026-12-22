@@ -238,6 +238,7 @@ Use this reference when the user asks how to do a task in MARS. Each row is one 
 | Task | Where | Facts |
 |------|-------|-------|
 | Read and edit | **Preview**, **Source**, or double-click a block in Preview | The header shows **Saved** after an edit. |
+| Return to an opened document | Browser **Back** and **Forward** | Library navigation saves pending edits and restores the document. Reloads and repeated clicks add no entries. Deleted documents show the empty state. Temporary recovery stays unchanged. |
 | Browse documents | **Preview** > previous/next toolbar arrows, or `←` / `→` | Follows visible sidebar order and search results. Skips collapsed contents and stops at the ends. Shortcuts preserve editors, selections, menus, and widgets. |
 | Copy a block | Preview > block actions > **Copy text** or **Copy source** | **Copy text** copies rendered text. **Copy source** keeps the block's Markdown syntax and indentation. A heading copies only its heading source. |
 | Copy a selection | Select text in Preview > **Copy text** or **Copy source** | Both buttons support multiple blocks and code. **Copy source** retains the selected Markdown span. Copying works in read-only documents and does not change them. |

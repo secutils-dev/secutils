@@ -393,6 +393,134 @@ test.describe(`${tool.name} (${tool.path})`, () => {
     await expect(page.locator('#marsMenu')).not.toContainText('Shift + right-click');
   });
 
+  test('native document links support browser Back and Forward without duplicate entries', async ({ page }) => {
+    await page.goto(tool.path);
+    for (const heading of ['One', 'Two', 'Three']) await newDoc(page, `# ${heading}\n\nOriginal ${heading}.`);
+    const urls = await Promise.all(
+      ['Untitled', 'Untitled (2)', 'Untitled (3)'].map(
+        async (name) => new URL((await row(page, name).getByRole('link').getAttribute('href'))!, MARS_BASE_URL).href,
+      ),
+    );
+    await row(page, 'Untitled').getByRole('link').click();
+    await expect(page.locator('#previewArticle h1')).toHaveText(/^One/);
+    await row(page, 'Untitled (2)').getByRole('link').focus();
+    await page.keyboard.press('Enter');
+    await expect(page.locator('#previewArticle h1')).toHaveText(/^Two/);
+    await page.getByRole('button', { name: 'Next document', exact: true }).click();
+    await expect(page.locator('#previewArticle h1')).toHaveText(/^Three/);
+    const length = await page.evaluate(() => history.length);
+    await row(page, 'Untitled (3)').getByRole('link').click();
+    await page.reload();
+    expect(await page.evaluate(() => history.length)).toBe(length);
+
+    for (const [index, heading] of [
+      [1, 'Two'],
+      [0, 'One'],
+      [2, 'Three'],
+    ] as const) {
+      await page.goBack();
+      await expect(page).toHaveURL(urls[index]);
+      await expect(page.locator('#previewArticle h1')).toHaveText(new RegExp(`^${heading}`));
+      await expect(page).toHaveTitle(`Untitled${index ? ` (${index + 1})` : ''} | MARS`);
+      await expect(row(page, `Untitled${index ? ` (${index + 1})` : ''}`)).toHaveAttribute('aria-selected', 'true');
+    }
+    for (const index of [0, 1, 2]) {
+      await page.goForward();
+      await expect(page).toHaveURL(urls[index]);
+      await expect(row(page, `Untitled${index ? ` (${index + 1})` : ''}`)).toHaveAttribute('aria-selected', 'true');
+    }
+    expect(await page.evaluate(() => history.length)).toBe(length);
+    await page.evaluate(() => history.go(-2));
+    await expect(page).toHaveURL(urls[0]);
+    await expect(page.locator('#previewArticle h1')).toHaveText(/^One/);
+    await page.evaluate(() => history.go(2));
+    await expect(page).toHaveURL(urls[2]);
+    await expect(page.locator('#previewArticle h1')).toHaveText(/^Three/);
+    expect(await page.evaluate(() => history.length)).toBe(length);
+  });
+
+  test('native document links save pending edits before browser history navigation', async ({ page }) => {
+    await page.goto(tool.path);
+    await newDoc(page, '# One\n\nOriginal one.');
+    const one = page.url();
+    await newDoc(page, '# Two\n\nOriginal two.');
+    const two = page.url();
+    await page.getByRole('button', { name: 'Source', exact: true }).click();
+    await setMarkdown(page, '# Two\n\nEdited immediately before Back.');
+    await page.goBack();
+    await expect(page).toHaveURL(one);
+    await expect(page.locator('#previewArticle h1')).toHaveText(/^One/);
+    await page.goForward();
+    await expect(page).toHaveURL(two);
+    await expect(page.locator('#previewArticle')).toContainText('Edited immediately before Back.');
+    await page.reload();
+    await expect(page.locator('#previewArticle')).toContainText('Edited immediately before Back.');
+  });
+
+  test('native document links return to the empty state and tolerate deleted history targets', async ({ page }) => {
+    await page.goto(tool.path);
+    const home = page.url();
+    await newDoc(page, '# One');
+    await newDoc(page, '# Two');
+    const two = page.url();
+    await row(page, 'Untitled').getByRole('button', { name: 'Actions for Untitled', exact: true }).click();
+    await page.getByRole('menuitem', { name: 'Delete', exact: true }).click();
+    await page.getByRole('button', { name: 'Delete document', exact: true }).click();
+    await page.goBack();
+    await expect(page).toHaveURL(home);
+    await expect(page.locator('#emptyState')).toBeVisible();
+    await page.goBack();
+    await expect(page).toHaveURL(home);
+    await expect(page.locator('#emptyState')).toBeVisible();
+    await page.goForward();
+    await page.goForward();
+    await expect(page).toHaveURL(two);
+    await expect(page.locator('#previewArticle h1')).toHaveText(/^Two/);
+    await expect(docRows(page)).toHaveCount(1);
+  });
+
+  test('native document links replace incoming snapshots and last-document startup routes', async ({ page }) => {
+    await page.goto(fileLink('# Shared\n\nSnapshot body.', 'history-shared', 'Shared'));
+    await expect(page.locator('#previewArticle h1')).toHaveText(/^Shared/);
+    await expect(page).toHaveURL(/#doc=/);
+    const shared = page.url();
+    const length = await page.evaluate(() => history.length);
+    await newDoc(page, '# Local');
+    expect(await page.evaluate(() => history.length)).toBe(length + 1);
+    await page.goBack();
+    await expect(page).toHaveURL(shared);
+    await expect(page.locator('#previewArticle h1')).toHaveText(/^Shared/);
+    await expect(docRows(page)).toHaveCount(2);
+    await page.goto('about:blank');
+    await page.goto(tool.path);
+    await expect(page.locator('#previewArticle h1')).toHaveText(/^Shared/);
+    expect(await page.evaluate(() => history.length)).toBe(length + 2);
+  });
+
+  test('native document links normalize a startup URL without adding history for its fallback document', async ({
+    page,
+  }) => {
+    await page.goto(tool.path);
+    await newDoc(page, '# Previous\n\nExisting library document.');
+    const previous = page.url();
+    const length = await page.evaluate(() => history.length);
+    const source = 'https://example.test/history.md';
+    await page.route(source, (route) =>
+      route.fulfill({
+        body: '# Remote\n\nFresh URL content.',
+        headers: { 'access-control-allow-origin': '*' },
+        contentType: 'text/markdown',
+      }),
+    );
+    await page.goto('about:blank');
+    await page.goto(`/?url=${encodeURIComponent(source)}`);
+    await expect(page.locator('#previewArticle h1')).toHaveText(/^Remote/);
+    await expect(page).toHaveURL(/#doc=/);
+    expect(page.url()).not.toBe(previous);
+    expect(await page.evaluate(() => history.length)).toBe(length + 2);
+    await expect(docRows(page)).toHaveCount(2);
+  });
+
   test('native document links open normal tabs without changing the source selection', async ({
     page,
     context,

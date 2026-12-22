@@ -35,6 +35,7 @@ import {
 import { githubExclusion } from './github/exclusions.ts';
 import { writablePath } from './github/api.ts';
 import { showGitHubConflict } from './github/conflict-dialog.ts';
+import { beginInput } from './io/input.ts';
 
 // Setup that needs no storage runs first, so it is also in place when a later step fails.
 // `installDeveloperTools` parses the flags and removes their control parameters from the address bar.
@@ -273,7 +274,14 @@ const last = await db.getMeta<string>(LAST_DOC_KEY).catch(() => undefined);
 // The listener exists before the first open, so a navigation during that open is not lost.
 window.addEventListener('hashchange', async () => {
     try {
-        if (!(await sync.receiveLocation(location.href))) await share.openFromLocation();
+        if (!(await sync.receiveLocation(location.href)) && !(await share.openFromLocation())) {
+            // Back can reach the empty library or a document that was deleted. Flush before
+            // closing, and let a newer navigation supersede this one while storage waits.
+            const input = beginInput();
+            app.cancelTemporaryRoute();
+            await viewer.flush();
+            if (input.current() && !viewer.hasConnectionDraftConflict()) app.closeDoc();
+        }
     } catch (error) {
         startupError('Could not open this link')(error);
     }
@@ -282,7 +290,8 @@ window.addEventListener('hashchange', async () => {
 // `?url=`. Without one, the document that was open last opens, or the empty state shows.
 try {
     // A failed ?url= load retains the previous document, just like the URL form.
-    if (!request.hash && request.searchParams.has('url') && last && app.node(last)) await app.openDoc(last);
+    if (!request.hash && request.searchParams.has('url') && last && app.node(last))
+        await app.openDoc(last, beginInput('replace'));
     // `?temporary=1&new=1` comes from New temporary document: start with an empty document in Source mode.
     if (
         db.isTemporaryStorage() &&
@@ -297,7 +306,7 @@ try {
             ? await sync.receiveLocation(request.href)
             : await share.openFromLocation(request.href))
     ) {
-        if (last && app.node(last)) await app.openDoc(last);
+        if (last && app.node(last)) await app.openDoc(last, beginInput('replace'));
         else viewer.endLoading();
     }
 } catch (error) {

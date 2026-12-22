@@ -157,11 +157,12 @@ export function useTemporaryFallback(error: unknown) {
 }
 
 /**
- * Writes the route of the open document with `history.replaceState`.
+ * Writes the route of the open document. Library navigation pushes a history entry;
+ * startup, incoming-link normalization, and other updates replace the current entry.
  * Library session: `#doc=<id>`, or no fragment. Temporary session: the complete document in the
  * fragment (see `TemporaryRoute`). A live document leaves the address unchanged.
  */
-async function setRoute(id: string | null) {
+async function setRoute(id: string | null, mode: 'push' | 'replace' = 'replace') {
     if (db.isTemporaryStorage()) {
         const n = node(id);
         if (n?.connection?.kind === 'live') {
@@ -183,7 +184,12 @@ async function setRoute(id: string | null) {
     }
     temporaryRoute.cancel();
     const hash = id ? `#doc=${id}` : '';
-    if (location.hash !== hash) history.replaceState(history.state, '', `${location.pathname}${hash}`);
+    if (location.hash === hash) return;
+    // Incoming shares are consumed once, rather than retained for a second import on Back.
+    // History traversal already has the target hash, so it never pushes another entry.
+    if (id && mode === 'push' && (!location.hash || location.hash.startsWith('#doc=')))
+        history.pushState(history.state, '', `${location.pathname}${hash}`);
+    else history.replaceState(history.state, '', `${location.pathname}${hash}`);
 }
 
 /**
@@ -473,7 +479,8 @@ async function syncFromDisk(n: TreeNode, request = false) {
  * It returns without effect when the id is not a document or the operation is superseded
  * during a wait. A connection draft conflict in the viewer also stops it, with a toast.
  * Side effects: saves pending edits of the previous document, sets `currentId` and `folderId`,
- * expands the ancestors, and writes the route. A connected document also notifies Sync.
+ * expands the ancestors, and writes the route according to the input's history policy.
+ * A connected document also notifies Sync. Temporary recovery keeps its replacement-only behavior.
  */
 export async function openDoc(id: string, input?: InputOperation) {
     const n = node(id);
@@ -501,7 +508,7 @@ export async function openDoc(id: string, input?: InputOperation) {
     state.currentId = id;
     state.folderId = n.parentId;
     expandTo(n.parentId);
-    await setRoute(id);
+    await setRoute(id, operation.history);
     viewer.openDocument({
         text,
         name: n.name,

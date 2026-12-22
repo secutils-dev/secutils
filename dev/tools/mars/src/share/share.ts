@@ -898,7 +898,7 @@ export async function openFromLocation(address = location.href): Promise<boolean
     // A fragment of `t=1` alone marks an empty temporary session.
     if (params.get('t') === '1' && !params.has('md') && !params.has('s') && !params.has('b') && !urlParam) return false;
     if (!hash && !urlParam) return false;
-    const input = beginInput();
+    const input = beginInput('replace');
     app.cancelTemporaryRoute();
     // Ends a failed open: clears the address, so a reload does not retry the link, and shows `msg`.
     // Null shows the notice of the viewer for a missing or expired short link.

@@ -103,9 +103,11 @@ test('input generations abort superseded work and reject stale asynchronous comp
     const inputs = new InputController();
     const first = inputs.begin();
     assert.equal(first.current(), true);
+    assert.equal(first.history, 'push');
     let aborted = 0;
     first.signal.addEventListener('abort', () => aborted++);
-    const second = inputs.begin();
+    const second = inputs.begin('replace');
+    assert.equal(second.history, 'replace');
     assert.equal(first.current(), false);
     assert.equal(first.signal.aborted, true);
     assert.equal(aborted, 1);
