@@ -161,7 +161,9 @@ test.describe(`${tool.name} (${tool.path})`, () => {
   test('SEO head block matches the AGENTS.md SEO budget', async ({ page }) => {
     const response = await page.goto(tool.path);
     expect(response?.ok()).toBeTruthy();
-    await assertSeoBasics(page, tool);
+    const dev = (await page.locator('html[data-mars-dev]').count()) > 0;
+    await assertSeoBasics(page, dev ? { ...tool, host: 'mars-dev.secutils.dev' } : tool);
+    if (dev) expect(response?.headers()['x-robots-tag']).toBe('noindex, nofollow');
     await expect(page.locator('meta[name="su-tool-description"]')).toHaveAttribute('content', tool.description);
   });
 
