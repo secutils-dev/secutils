@@ -487,7 +487,7 @@ async function newDoc(parentId: string | null) {
         return;
     }
     if (repo) parentId = null;
-    const n = await app.createDoc({ name: app.uniqueName('Untitled', parentId), parentId });
+    const n = await app.createDoc({ name: app.uniqueName('Untitled', parentId), parentId, initialName: true });
     setViewMode('edit');
     closeOverlay();
     return n;
@@ -514,6 +514,7 @@ async function newFolder(parentId: string | null) {
     }
     if (repo) parentId = null;
     const n = await app.createFolder(app.uniqueName('New folder', parentId), parentId);
+    app.markInitialName(n);
     app.state.folderId = n.id;
     startRename(n.id);
 }

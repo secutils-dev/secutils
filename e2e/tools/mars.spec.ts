@@ -823,11 +823,45 @@ test.describe(`${tool.name} (${tool.path})`, () => {
     await expect(topLevel).toHaveText(['Note 10', 'Note 2', 'Box']);
   });
 
+  test('documents sidebar saves initial folder and document names without a rename toast', async ({ page }) => {
+    await page.goto(tool.path);
+    await page.getByRole('button', { name: 'New document, folder, or import' }).click();
+    await page.getByRole('menuitem', { name: 'New folder', exact: true }).click();
+    await page.getByRole('textbox', { name: 'Name', exact: true }).fill('Notes');
+    await page.keyboard.press('Enter');
+    await expect(row(page, 'Notes')).toBeFocused();
+    await expect(page.locator('#toast')).toBeHidden();
+
+    await row(page, 'Notes').getByRole('button', { name: 'Actions for Notes' }).click();
+    await page.getByRole('menuitem', { name: 'New document', exact: true }).click();
+    await expect(page.getByRole('button', { name: 'Source' })).toHaveAttribute('aria-pressed', 'true');
+    await setMarkdown(page, '# Plan\n\nOriginal body.');
+    await page.keyboard.press('Escape');
+    await expect(page.locator('#saveState')).toHaveText('Saved');
+    // `fill` empties the title first, which ends the edit. Type over the selection as a reader does.
+    const title = page.locator('#docTitle');
+    await title.click();
+    await title.press('ControlOrMeta+A');
+    await title.pressSequentially('Project plan');
+    await title.press('Enter');
+    await expect(row(page, 'Project plan').getByRole('link')).toBeVisible();
+    await expect(page.locator('#toast')).toBeHidden();
+    await page.reload();
+    await expect(title).toHaveText('Project plan');
+    await expect(page.locator('#crumbs')).toHaveText('Notes');
+    await expect(page.locator('#previewArticle')).toContainText('Original body.');
+  });
+
   test('documents sidebar rename offers Undo for documents, folders, and title edits without losing text', async ({
     page,
   }) => {
     await page.goto(tool.path);
-    await newDoc(page, '# Plan\n\nOriginal body.');
+    await expect(page.locator('#emptyState')).toBeVisible();
+    await page.locator('#fileInput').setInputFiles({
+      name: 'Untitled.md',
+      mimeType: 'text/markdown',
+      buffer: Buffer.from('# Plan\n\nOriginal body.'),
+    });
     await row(page, 'Untitled').getByRole('button', { name: 'Actions for Untitled' }).click();
     await page.getByRole('menuitem', { name: 'Rename', exact: true }).click();
     await page.getByRole('textbox', { name: 'Name', exact: true }).fill('Renamed document');
@@ -870,6 +904,9 @@ test.describe(`${tool.name} (${tool.path})`, () => {
     await page.goto(tool.path);
     await newDoc(page, '# Shared tabs');
     await row(page, 'Untitled').press('F2');
+    await page.getByRole('textbox', { name: 'Name', exact: true }).fill('Named document');
+    await page.keyboard.press('Enter');
+    await row(page, 'Named document').press('F2');
     await page.getByRole('textbox', { name: 'Name', exact: true }).fill('First rename');
     await page.keyboard.press('Enter');
     await expect(row(page, 'First rename')).toBeVisible();

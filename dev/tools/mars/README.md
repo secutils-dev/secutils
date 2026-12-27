@@ -81,7 +81,8 @@ Link-click, file-download, form, and hash-route tracking are off. The tracker ha
   Navigation follows the visible sidebar order, including sorting and search results. It skips folders and collapsed contents and stops at either end.
   Editors, text selections, menus, tables, and interactive diagrams keep their arrow keys. A hidden sidebar stays hidden.
 - Every deletion asks for confirmation. **Undo** restores a locally deleted document as a local copy.
-- A folder or document rename shows **Undo** in the notification for six seconds. Title edits use the same action.
+- The first name you give a new folder or document in the creating tab saves without a notification.
+  A later rename shows **Undo** for six seconds. Title edits use the same action.
   Undo restores only the name. It keeps text edits and does not replace a later name from another tab or device.
 
 The header menu button shows or hides the documents sidebar.

@@ -53,6 +53,8 @@ export const state = {
     storageError: '' as string,
 };
 
+// Generated names awaiting the reader's first choice. This state stays in the creating tab.
+const initialNames = new Map<string, string>();
 const listeners = new Set<() => void>();
 /** Registers a synchronous state-change listener. Returns an idempotent function that removes it. */
 export const onChange = (fn: () => void) => {
@@ -110,6 +112,10 @@ export async function load() {
     state.nodes = sync.connectionStates.restore(
         visibleGitHubNodes(nodes).filter((node) => node.githubChange?.kind !== 'delete'),
     );
+    if (initialNames.size) {
+        const currentNames = new Map(state.nodes.map((node) => [node.id, node.name]));
+        for (const [id, name] of initialNames) if (currentNames.get(id) !== name) initialNames.delete(id);
+    }
     state.defaultIncomingFolder = incomingFolder(nodes, destination)?.id ?? null;
     if (state.currentId && !current()) state.currentId = null;
     if (state.folderId && !node(state.folderId)) state.folderId = null;
@@ -149,6 +155,7 @@ export const cancelTemporaryRoute = () => temporaryRoute.cancel();
  */
 export function useTemporaryFallback(error: unknown) {
     db.useTemporaryStorage();
+    initialNames.clear();
     state.storageError = (error as Error)?.message ?? String(error);
     state.nodes = [];
     state.currentId = state.folderId = state.defaultIncomingFolder = null;
@@ -223,6 +230,7 @@ export async function createFolder(name: string, parentId: string | null, origin
  * `open` is false.
  *
  * - `parentId`: undefined selects `state.folderId`. Null selects the top level.
+ * - `initialName`: lets the reader choose a name in this tab without sending rename feedback.
  * - `originId`: defaults to the new id.
  * - `opened`: the text comes from outside (a file, link, URL, or import) and is kept as the
  *   document's source text, for "changes since opened" and for re-opens. This side record is
@@ -238,6 +246,7 @@ export async function createFolder(name: string, parentId: string | null, origin
 export async function createDoc(
     opts: {
         name?: string;
+        initialName?: boolean;
         text?: string;
         parentId?: string | null;
         originId?: string;
@@ -289,6 +298,7 @@ export async function createDoc(
         return createDoc({ ...opts, parentId: null, originId: n.originId, handle: undefined });
     }
     checkInput(opts.input);
+    if (opts.initialName) markInitialName(n);
     expandTo(parentId);
     if (opts.open !== false) await openDoc(id, opts.input);
     else emit();
@@ -719,6 +729,7 @@ async function persistOne(doc: PersistedDoc) {
         // Use the returned node: an import or a duplicate can push another node while this save waits.
         n = await createDoc({
             name: doc.name,
+            initialName: !doc.handle && doc.name === 'Untitled',
             text: doc.text,
             handle: doc.handle ?? undefined,
             stamp: doc.stamp,
@@ -752,11 +763,17 @@ async function persistOne(doc: PersistedDoc) {
     emit();
 }
 
+/** Marks a newly created node's generated name. Naming it is not an undoable rename. */
+export function markInitialName(n: TreeNode) {
+    initialNames.set(n.id, n.name);
+}
+
 /**
  * Renames a node. A blank or unchanged name has no effect. A connected node publishes the name
  * through Sync. The open document updates in the viewer and in the temporary route.
- * Returns a single-use undo, or null when nothing changes or access is read-only. Undo returns
- * false if the node disappeared, its name changed again, storage switched, or edit access ended.
+ * Returns the saved name and a single-use undo (null for an initial name). Returns null when
+ * nothing changes or access is read-only. Undo returns false if the node disappeared, its name
+ * changed again, storage switched, or edit access ended.
  * Both writes share the persistence queue and leave document text and review history unchanged.
  */
 export function rename(id: string, name: string) {
@@ -766,10 +783,13 @@ export function rename(id: string, name: string) {
         const next = name.trim();
         if (!n || !next || n.name === next || !canRename(n)) return null;
         const previous = n.name;
+        const initial = initialNames.get(id) === previous;
         const generation = db.storageGeneration();
         await saveName(n, next);
+        initialNames.delete(id);
+        if (initial) return { name: next, undo: null };
         let undone = false;
-        return () =>
+        const undo = () =>
             serializePersistence(async () => {
                 const current = node(id);
                 if (
@@ -784,6 +804,7 @@ export function rename(id: string, name: string) {
                 undone = true;
                 return true;
             });
+        return { name: next, undo };
     });
 }
 
@@ -909,6 +930,7 @@ export async function remove(id: string) {
         emit();
         throw error;
     }
+    for (const id of ids) initialNames.delete(id);
     if (state.folderId && ids.has(state.folderId)) state.folderId = n.parentId;
     if (wasOpen) closeDoc();
     else emit();

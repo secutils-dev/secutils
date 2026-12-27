@@ -299,7 +299,7 @@ try {
         !request.hash &&
         !request.searchParams.has('url')
     ) {
-        await app.createDoc();
+        await app.createDoc({ initialName: true });
         viewer.setViewMode('edit');
     } else if (
         !(sync.isConnectionLocation(request.href)

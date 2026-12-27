@@ -7,10 +7,10 @@ import { ancestors, type TreeNode } from '../src/tree/model.ts';
 import { githubRoot } from '../src/github/binding.ts';
 
 const source = readFileSync(new URL('../src/app.ts', import.meta.url), 'utf8');
-const start = source.indexOf('export function rename(');
+const start = source.indexOf('export function markInitialName(');
 const code = source
     .slice(start, source.lastIndexOf('/**', source.indexOf('export async function move(', start)))
-    .replace('export function', 'function');
+    .replaceAll('export function', 'function');
 
 // The app imports DOM singletons. Evaluate its rename implementation with the same serialized
 // queue and observable storage/viewer boundaries, rather than replacing its behavior in the test.
@@ -35,7 +35,8 @@ function fixture(kind: 'doc' | 'folder' = 'doc', temporary = false) {
     let generation = 0;
     let fail = false;
     let queue: Promise<unknown> = Promise.resolve();
-    const api = runInNewContext(`${transformSync(code, { loader: 'ts' }).code}\nrename`, {
+    const api = runInNewContext(`${transformSync(code, { loader: 'ts' }).code}\n({ rename, markInitialName })`, {
+        initialNames: new Map<string, string>(),
         state,
         node: (id: string) => state.nodes.find((n) => n.id === id),
         now: () => 100,
@@ -60,7 +61,7 @@ function fixture(kind: 'doc' | 'folder' = 'doc', temporary = false) {
         viewer: { renameDocument: (name: string) => titles.push(name) },
         db: { isTemporaryStorage: () => temporary, storageGeneration: () => generation },
         setRoute: async (id: string | null) => routes.push(id),
-    }) as (id: string, name: string) => Promise<(() => Promise<boolean>) | null>;
+    }) as Pick<typeof import('../src/app.ts'), 'rename' | 'markInitialName'>;
     return {
         item,
         state,
@@ -68,7 +69,8 @@ function fixture(kind: 'doc' | 'folder' = 'doc', temporary = false) {
         published,
         titles,
         routes,
-        rename: (name: string) => api(item.id, name),
+        rename: (name: string) => api.rename(item.id, name),
+        markInitialName: () => api.markInitialName(item),
         switchStorage: () => generation++,
         fail: (value: boolean) => (fail = value),
     };
@@ -77,7 +79,7 @@ function fixture(kind: 'doc' | 'folder' = 'doc', temporary = false) {
 for (const kind of ['folder', 'doc'] as const)
     test(`${kind} rename undo restores only the name, once, and preserves intervening edits`, async () => {
         const f = fixture(kind);
-        const undo = (await f.rename('  New name  '))!;
+        const undo = (await f.rename('  New name  '))!.undo!;
         assert.equal(f.item.name, 'New name');
         f.item.threads = 3;
         assert.equal(await undo(), true);
@@ -99,10 +101,25 @@ test('blank and trimmed unchanged names have no write or undo', async () => {
     assert.equal(f.writes.length, 0);
 });
 
+test('initial naming saves quietly once, even after a no-op or a failed save', async () => {
+    const f = fixture();
+    f.markInitialName();
+    assert.equal(await f.rename(' Original '), null);
+    f.fail(true);
+    await assert.rejects(f.rename('New name'), /Storage failed/);
+    f.fail(false);
+    const initial = (await f.rename('New name'))!;
+    assert.equal(initial.name, 'New name');
+    assert.equal(initial.undo, null);
+    const undo = (await f.rename('Later rename'))!.undo!;
+    assert.equal(await undo(), true);
+    assert.equal(f.item.name, 'New name');
+});
+
 test('rename undo reads the current node and refuses a later rename, deletion, or storage switch', async () => {
     for (const change of ['rename', 'delete', 'storage']) {
         const f = fixture();
-        const undo = (await f.rename('New name'))!;
+        const undo = (await f.rename('New name'))!.undo!;
         if (change === 'rename') f.state.nodes = [{ ...f.item, name: 'Another tab' }];
         else if (change === 'delete') f.state.nodes = [];
         else f.switchStorage();
@@ -110,7 +127,7 @@ test('rename undo reads the current node and refuses a later rename, deletion, o
         assert.equal(f.writes.length, 1);
     }
     const f = fixture();
-    const undo = (await f.rename('New name'))!;
+    const undo = (await f.rename('New name'))!.undo!;
     f.state.nodes = [{ ...f.item, threads: 5 }];
     assert.equal(await undo(), true);
     assert.equal(f.state.nodes[0].name, 'Original');
@@ -127,7 +144,7 @@ test('connected rename and undo publish metadata and respect current access', as
         permission: 'owner',
         epoch: 1,
     };
-    const undo = (await f.rename('New name'))!;
+    const undo = (await f.rename('New name'))!.undo!;
     f.item.connection.permission = 'view';
     assert.equal(await undo(), false);
     assert.equal(await f.rename('Forbidden'), null);
@@ -147,7 +164,7 @@ test('a failed rename retains the old name and a failed undo can be retried', as
     assert.equal(f.item.name, 'Original');
     assert.equal(f.item.updatedAt, 1);
     f.fail(false);
-    const undo = (await f.rename('New name'))!;
+    const undo = (await f.rename('New name'))!.undo!;
     f.fail(true);
     await assert.rejects(undo(), /Storage failed/);
     assert.equal(f.item.name, 'New name');
@@ -162,7 +179,7 @@ test('temporary document and ancestor-folder renames update the recovery route o
             f.state.nodes.push({ ...f.item, id: 'child', kind: 'doc', parentId: 'item' });
             f.state.currentId = 'child';
         }
-        const undo = (await f.rename('New name'))!;
+        const undo = (await f.rename('New name'))!.undo!;
         assert.equal(await undo(), true);
         assert.deepEqual(f.routes, [f.state.currentId, f.state.currentId]);
     }

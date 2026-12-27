@@ -5,7 +5,7 @@ import * as viewer from '../doc/viewer.js';
 import { githubRoot } from '../github/binding.ts';
 import { changeGitHubFiles } from '../github/files.ts';
 
-/** Renames a node and offers Undo in the toast. Failures show a fixed code and retain the saved name. */
+/** Saves a name and offers Undo for a rename, but not for initial naming. Failures retain the saved name. */
 export async function renameNode(id: string, name: string) {
     try {
         const n = app.node(id),
@@ -16,8 +16,9 @@ export async function renameNode(id: string, name: string) {
             return;
         }
         await viewer.flush();
-        const undo = await app.rename(id, name);
-        if (!undo) return;
+        const result = await app.rename(id, name);
+        if (!result?.undo) return;
+        const { name: savedName, undo } = result;
         const run = async () => {
             try {
                 await viewer.flush();
@@ -26,7 +27,7 @@ export async function renameNode(id: string, name: string) {
                 viewer.toast('rename-undo-failed: Could not undo the rename. Try again.', { label: 'Undo', run });
             }
         };
-        viewer.toast(`Renamed to "${app.node(id)!.name}"`, { label: 'Undo', run });
+        viewer.toast(`Renamed to "${savedName}"`, { label: 'Undo', run });
     } catch (error) {
         const n = app.node(id);
         viewer.toast(
