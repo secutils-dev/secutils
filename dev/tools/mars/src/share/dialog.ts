@@ -10,6 +10,7 @@ import * as sync from '../sync/index.ts';
 import { snapshotLink } from './share.ts';
 import { copyRich, esc } from '../ui/ui.ts';
 import { copyFeedback, hideTooltip } from '../ui/feedback.ts';
+import { icon } from '../ui/icons.ts';
 import { SyncDialog } from '../sync/dialog.ts';
 import { githubRoot } from '../github/binding.ts';
 
@@ -61,8 +62,8 @@ export async function openShareDialog(id: string, initial: 'snapshot' | 'live' =
             ${node.kind === 'doc' && !github ? `<fieldset class="copy-options"><legend class="field-label">Share</legend><label><input type="radio" name="copyMode" value="snapshot"${mode === 'snapshot' ? ' checked' : ''}> Snapshot</label><label><input type="radio" name="copyMode" value="live"${mode === 'live' ? ' checked' : ''}${canLive ? '' : ' disabled'}> Live</label></fieldset>` : ''}
             <p id="copyModeHelp" class="sync-fineprint"></p>
             <fieldset id="copyFormatFields" class="copy-options"><legend class="field-label">Link format</legend><label><input type="radio" name="copyFormat" value="full" checked> Full</label><label><input type="radio" name="copyFormat" value="short"> Short</label></fieldset>
-            <div id="copyParentFields" class="copy-options"><label for="copyParentFolders"><input id="copyParentFolders" name="includeParentFolders" type="checkbox"> Include folder path</label></div>
             <div id="copyExpiryFields" class="live-expiry"><label class="field-label" for="copyLifetime">Expires</label><select class="select" id="copyLifetime"></select></div>
+            <details id="copyAdvanced" class="copy-advanced"><summary class="field-label"><span>Advanced</span>${icon('chevronRight')}</summary><div class="copy-options"><label for="copyParentFolders"><input id="copyParentFolders" name="includeParentFolders" type="checkbox"> Include folder path</label></div></details>
             ${
                 github
                     ? ''
@@ -149,8 +150,8 @@ export async function openShareDialog(id: string, initial: 'snapshot' | 'live' =
             const liveChoice = ui.element.querySelector<HTMLInputElement>('input[name="copyMode"][value="live"]');
             if (liveChoice) liveChoice.disabled = !canCreate && !original;
             ui.element.querySelector<HTMLElement>('#copyFormatFields')!.hidden = forwarding;
-            ui.element.querySelector<HTMLElement>('#copyParentFields')!.hidden = live;
             ui.element.querySelector<HTMLElement>('#copyExpiryFields')!.hidden = !expires;
+            ui.element.querySelector<HTMLDetailsElement>('#copyAdvanced')!.hidden = live;
             const access = ui.element.querySelector<HTMLElement>('#copyAccessFields');
             if (access) access.hidden = !live || forwarding;
             const info = ui.element.querySelector<HTMLElement>('#copyForwardInfo');

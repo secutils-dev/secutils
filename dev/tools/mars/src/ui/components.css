@@ -360,6 +360,11 @@ fieldset.github-fields { border: 0; margin: 0; padding: 0; min-inline-size: 0; }
 .copy-options { display: flex; flex-wrap: wrap; gap: 12px 24px; border: 0; margin-block: 16px; }
 .copy-options legend { margin-bottom: 8px; }
 .copy-options label { display: inline-flex; align-items: center; gap: 6px; }
+.copy-advanced { margin-block: 16px; }
+.copy-advanced summary { display: flex; align-items: center; gap: 6px; margin: 0; cursor: pointer; list-style: none; }
+.copy-advanced summary::-webkit-details-marker { display: none; }
+.copy-advanced[open] summary svg { transform: rotate(90deg); }
+.copy-advanced .copy-options { margin-block: 8px 0; }
 .copy-link-output { min-block-size: 64px; }
 .copy-link-output > p { margin: 0; }
 #downloadPasswordFields .sync-fineprint { margin-top: 8px; }

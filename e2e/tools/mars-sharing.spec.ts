@@ -403,6 +403,70 @@ test.describe('sync user experience sharing', () => {
       await c.close();
     }
   });
+  test('Advanced disclosure follows the last visible snapshot field and resets on reopen', async ({
+    page,
+    browserName,
+  }) => {
+    await page.goto(baseURL);
+    await expect(page.locator('#emptyState')).toBeVisible();
+    await page.locator('#fileInput').setInputFiles({
+      name: 'Share.md',
+      mimeType: 'text/markdown',
+      buffer: Buffer.from('# Share\n\nA shared document.'),
+    });
+    await expect(page.locator('#docTitle')).toHaveText('Share');
+    const open = async () => {
+      await page.getByRole('button', { name: 'Share', exact: true }).click();
+      await page.getByRole('menuitem', { name: 'Copy link', exact: true }).click();
+    };
+    await open();
+    const dialog = page.getByRole('dialog', { name: 'Copy link', exact: true });
+    const advanced = dialog.locator('summary').filter({ hasText: 'Advanced' });
+    const parents = dialog.getByRole('checkbox', { name: 'Include folder path', exact: true });
+    const expiry = dialog.getByLabel('Expires', { exact: true });
+    await expect(advanced).toBeVisible();
+    await expect(parents).toBeHidden();
+    await expect(expiry).toBeHidden();
+    const full = dialog.getByRole('radio', { name: 'Full', exact: true });
+    await full.focus();
+    await page.keyboard.press('Tab');
+    await expect(advanced).toBeFocused();
+    await page.keyboard.press('Enter');
+    // Safari's default Tab behavior skips checkboxes. Option+Tab visits them.
+    await page.keyboard.press(browserName === 'webkit' ? 'Alt+Tab' : 'Tab');
+    await expect(parents).toBeFocused();
+    await expect(parents).not.toBeChecked();
+    const linkFormat = dialog.getByText('Link format', { exact: true });
+    expect((await advanced.getByText('Advanced', { exact: true }).boundingBox())!.x).toBeCloseTo(
+      (await linkFormat.boundingBox())!.x,
+      0,
+    );
+    expect((await parents.boundingBox())!.x).toBeCloseTo((await full.boundingBox())!.x, 0);
+    await page.keyboard.press('Space');
+    await expect(parents).toBeChecked();
+    await advanced.press('Space');
+    await expect(parents).toBeHidden();
+
+    await dialog.getByRole('radio', { name: 'Short', exact: true }).check();
+    await expiry.focus();
+    await page.keyboard.press('Tab');
+    await expect(advanced).toBeFocused();
+    await page.keyboard.press('Enter');
+    await expect(parents).toBeChecked();
+    await dialog.getByRole('radio', { name: 'Live', exact: true }).check();
+    await expect(advanced).toBeHidden();
+    await expect(parents).toBeHidden();
+    await dialog.getByRole('radio', { name: 'Snapshot', exact: true }).check();
+    await expect(parents).toBeChecked();
+    await dialog.getByRole('button', { name: 'Close', exact: true }).click();
+
+    await open();
+    await expect(advanced).toBeVisible();
+    await expect(parents).toBeHidden();
+    await advanced.click();
+    await expect(parents).toBeVisible();
+    await expect(parents).not.toBeChecked();
+  });
   test('one Copy link dialog handles snapshot and Live formats without copy feedback moving the dialog', async ({
     page,
     context,
@@ -429,9 +493,8 @@ test.describe('sync user experience sharing', () => {
     await expect(dialog).not.toContainText(/encrypt|decryption|credentials/i);
     await expect(dialog.getByRole('radio', { name: 'Snapshot', exact: true })).toBeChecked();
     await expect(dialog.getByRole('radio', { name: 'Full', exact: true })).toBeChecked();
+    const advanced = dialog.locator('summary').filter({ hasText: 'Advanced' });
     const parents = dialog.getByRole('checkbox', { name: 'Include folder path', exact: true });
-    await expect(parents).toBeEnabled();
-    await expect(parents).not.toBeChecked();
     await expect(dialog.locator('#copyModeHelp')).toHaveText(
       'A copy of this document, without later updates. Full links do not expire or upload content.',
     );
@@ -450,6 +513,7 @@ test.describe('sync user experience sharing', () => {
     await expect(dialog.locator('#copyLinkHelp')).toBeHidden();
     expect(await dialog.boundingBox()).toEqual(before);
     await expect(page.locator('.su-tooltip')).toHaveText('Copied');
+    await advanced.press('Enter');
     await parents.focus();
     await page.keyboard.press('Space');
     await expect(parents).toBeChecked();
@@ -474,7 +538,7 @@ test.describe('sync user experience sharing', () => {
     expect(exp.ttl).toBe(2592000);
     expect(exp.exp - Date.now() / 1000).toBeGreaterThan(2592000 - 10);
     const live = await configureCopyLink(page, { mode: 'live', format: 'full', ttl: '86400', close: false });
-    await expect(parents).toBeHidden();
+    await expect(advanced).toBeHidden();
     await expect(expiry.locator('option')).toHaveText(['1 day', '7 days', '14 days', '30 days']);
     expect(new URL(live).hash).toMatch(/^#live=/);
     expect(new URL(live).hash.length).toBeGreaterThan(100);
@@ -492,7 +556,8 @@ test.describe('sync user experience sharing', () => {
     await links.getByRole('button', { name: 'Copy link', exact: true }).click();
     await expect(dialog).toBeVisible();
     await dialog.getByRole('radio', { name: 'Snapshot', exact: true }).check();
-    await expect(dialog.getByRole('checkbox', { name: 'Include folder path', exact: true })).not.toBeChecked();
+    await expect(advanced).toBeVisible();
+    await expect(parents).toBeHidden();
     await dialog.getByRole('button', { name: 'Live links', exact: true }).click();
     await expect(links).toHaveCount(1);
     await expect(page.locator('#copyLinkDialog')).toHaveCount(0);

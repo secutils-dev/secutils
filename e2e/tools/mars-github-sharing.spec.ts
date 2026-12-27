@@ -79,11 +79,18 @@ test('GitHub snapshot links omit parent folders by default and use concise Full 
     const dialog = page.getByRole('dialog', { name: 'Copy link', exact: true });
     const subject = kind === 'document' ? 'this document' : 'this folder and its contents';
     const parents = dialog.getByRole('checkbox', { name: 'Include folder path', exact: true });
+    await expect(parents).toBeHidden();
+    const advanced = dialog.getByText('Advanced', { exact: true });
+    await advanced.click();
     await expect(parents).not.toBeChecked();
     const viewport = page.viewportSize()!;
     for (const width of [1280, 320]) {
       await page.setViewportSize({ width, height: viewport.height });
       await expect(parents).toBeInViewport();
+      const linkFormat = dialog.getByText('Link format', { exact: true });
+      const full = dialog.getByRole('radio', { name: 'Full', exact: true });
+      expect((await advanced.boundingBox())!.x).toBeCloseTo((await linkFormat.boundingBox())!.x, 0);
+      expect((await parents.boundingBox())!.x).toBeCloseTo((await full.boundingBox())!.x, 0);
       expect(await dialog.evaluate((element) => element.scrollWidth <= element.clientWidth + 1)).toBe(true);
     }
     await page.setViewportSize(viewport);

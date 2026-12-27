@@ -89,7 +89,7 @@ Rules that MARS applies to an incoming document:
   The folder action **Use as default** changes the default folder.
 - **Name**: local files use their filenames without source extensions, not their frontmatter titles or headings.
   MARS snapshots keep the saved document name and omit parent folders by default, without sibling documents.
-  **Copy link → Include folder path** adds the complete parent path for Full and Short snapshots. It starts unchecked each time.
+  **Copy link → Advanced → Include folder path** adds the complete parent path for Full and Short snapshots. It starts unchecked each time.
   Folder snapshots retain the selected folder and its nested contents. Recipients get the selection under their incoming folder.
   Known copies keep their own placement and names.
   Temporary sessions recreate the path at the root and retain it on reload.
@@ -252,7 +252,7 @@ Use this reference when the user asks how to do a task in MARS. Each row is one 
 | Undo a rename | **Undo** in the rename notification | Available for six seconds after a rename. The first name of a new item in the creating tab saves without a notification. Undo restores only the name, unless it changed again. |
 | Comment | Select rendered text in Preview | Threads stay in the file. |
 | Pause indexing | Sparkles menu > **Pause indexing** or **Resume indexing** | Stops after the current batch. The pause survives reloads and applies to all tabs. Search remains available. |
-| Share a copy | **Share > Copy link > Snapshot** | Parent folders are off by default. **Include folder path** adds them. Documents keep their saved name without siblings. Folders keep their nested contents. **Full** contains the unencrypted snapshot. **Short** encrypts it and expires after 1, 7, 14, or 30 days. |
+| Share a copy | **Share > Copy link > Snapshot** | Parent folders are off by default. **Advanced > Include folder path** adds them. Documents keep their saved name without siblings. Folders keep their nested contents. **Full** contains the unencrypted snapshot. **Short** encrypts it and expires after 1, 7, 14, or 30 days. |
 | Share live access | **Share > Copy link > Live** | One document. **Can view**, **Can comment**, or **Can edit**. Expires after 1, 7, 14, or 30 days (default 7). Folders support snapshots only. |
 | Stop live access | **Copy link > Live links** (bottom left) | **Stop sharing** disables every Live link of the document. Copies that recipients saved stay with them. |
 | Sync own devices | Document or folder menu > **Sync > Sync settings > Sync link** | The Sync link expires after 10 minutes. Both devices must show the same code before approval. |

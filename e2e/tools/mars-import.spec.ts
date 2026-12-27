@@ -929,17 +929,14 @@ test.describe('source import', () => {
         const link = await configureCopyLink(page, { format, includeParentFolders });
         expect(link === flat).toBe(!includeParentFolders);
         const reopened = await copyLink(page, { format: 'full', close: false });
-        await expect(
-          page
-            .getByRole('dialog', { name: 'Copy link', exact: true })
-            .getByRole('checkbox', { name: 'Include folder path', exact: true }),
-        ).not.toBeChecked();
+        const dialog = page.getByRole('dialog', { name: 'Copy link', exact: true });
+        const parents = dialog.getByRole('checkbox', { name: 'Include folder path', exact: true });
+        await expect(parents).toBeHidden();
+        await dialog.getByText('Advanced', { exact: true }).click();
+        await expect(parents).not.toBeChecked();
         const reopenedPath = new URLSearchParams(new URL(reopened).hash.slice(1)).get('p')!;
         expect(JSON.parse(inflateRawSync(Buffer.from(reopenedPath, 'base64url').subarray(4)).toString())).toEqual([]);
-        await page
-          .getByRole('dialog', { name: 'Copy link', exact: true })
-          .getByRole('button', { name: 'Close', exact: true })
-          .click();
+        await dialog.getByRole('button', { name: 'Close', exact: true }).click();
         if (format === 'full') expect(new URLSearchParams(new URL(link).hash.slice(1)).has('p')).toBe(true);
         const other = await browser.newContext({ baseURL: MARS_BASE_URL });
         try {
@@ -1020,7 +1017,10 @@ test.describe('source import', () => {
         await page.getByRole('menuitem', { name: 'Copy link', exact: true }).click();
         const dialog = page.getByRole('dialog', { name: 'Copy link', exact: true });
         await expect(dialog.getByRole('radio', { name: 'Live', exact: true })).toHaveCount(0);
-        await expect(dialog.getByRole('checkbox', { name: 'Include folder path', exact: true })).not.toBeChecked();
+        const parents = dialog.getByRole('checkbox', { name: 'Include folder path', exact: true });
+        await expect(parents).toBeHidden();
+        await dialog.getByText('Advanced', { exact: true }).click();
+        await expect(parents).not.toBeChecked();
         const link = await configureCopyLink(page, { format, includeParentFolders });
         const recipientContext = await browser.newContext({ baseURL: MARS_BASE_URL });
         try {
