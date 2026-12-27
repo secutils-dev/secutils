@@ -19,6 +19,7 @@ It runs at <https://mars.secutils.dev/>. It needs no account, no extension, and 
 Gantt task labels support clock times such as `13:00` before a whitespace-prefixed task separator (` :`).
 MARS escapes these colons only for rendering. Source text, shared links, and Markdown downloads stay unchanged.
 Other Mermaid errors appear beside their source, without an extra error diagram outside the document.
+Mermaid labels support math (`$$…$$`) and Font Awesome icons (`fa:fa-car`, `fab:fa-github`). The icons load from jsDelivr only when a diagram uses them.
 
 ## Privacy and analytics
 

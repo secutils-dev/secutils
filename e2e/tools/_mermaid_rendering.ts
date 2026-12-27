@@ -111,7 +111,7 @@ export function mermaidRenderingTests(open: (page: Page, markdown: string) => Pr
       await expect(svg).toContainText(label);
     }
     await expect(svg.locator('rect.task')).toHaveCount(5);
-    const task = (id: string) => svg.locator(`rect[id$="-${id}"]`);
+    const task = (id: string) => svg.locator(`rect[data-id="${id}"]`);
     const [first, second, third] = await Promise.all(['s1', 's2', 's3'].map((id) => task(id).getAttribute('x')));
     expect(Number(second)).toBeGreaterThan(Number(first));
     expect(Number(third)).toBeGreaterThan(Number(second));

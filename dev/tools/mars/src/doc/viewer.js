@@ -61,7 +61,14 @@ const renderedHook = () => {
 let threadHooks = {};
 let pendingReveal = null;
 
-const MERMAID_URL = 'https://cdn.jsdelivr.net/npm/mermaid@12.4.1/dist/mermaid.esm.min.mjs';
+const MERMAID_URL = 'https://cdn.jsdelivr.net/npm/@mermaid-js/mermaid-max@13.0.0/dist/mermaid-max.esm.min.mjs';
+// Font Awesome labels such as `fa:fa-car`. Mermaid loads a pack only for a diagram that names it.
+const MERMAID_ICON_PACKS = {
+    fa: 'fa6-solid@1.2.4',
+    fas: 'fa6-solid@1.2.4',
+    far: 'fa6-regular@1.2.4',
+    fab: 'fa6-brands@1.2.6',
+};
 const TOPOJSON_URL = 'https://esm.sh/topojson-client@3.1.0?bundle';
 const MD_FILE_EXT = /\.(md|markdown|txt|mdx)$/i;
 const FRONTMATTER_TITLE_RE = /^title:\s*['"]?(.+?)['"]?\s*$/m;
@@ -412,6 +419,15 @@ function ensureMermaid() {
                     theme: 'default',
                     suppressErrorRendering: true,
                 });
+                mermaid.registerIconPacks(
+                    Object.entries(MERMAID_ICON_PACKS).map(([name, pack]) => ({
+                        name,
+                        loader: () =>
+                            fetch(`https://cdn.jsdelivr.net/npm/@iconify-json/${pack}/icons.json`).then((r) =>
+                                r.json(),
+                            ),
+                    })),
+                );
                 return mermaid;
             })
             .catch((err) => {
