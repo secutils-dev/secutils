@@ -18,7 +18,7 @@ After a refreshing winter blogging break, I'd like to resume introducing Secutil
 Quite a bit has happened since the original post:
 
 - The "Web Page Resources Tracker" and "Web Page Content Tracker" are now a single feature, the [**Page tracker**](https://secutils.dev/docs/guides/web_scraping/page). There is also a separate [**API tracker**](https://secutils.dev/docs/guides/web_scraping/api) for tracking arbitrary HTTP API responses.
-- Page trackers gained **arbitrary cron schedules**, **debug runs with screenshots**, the **Camoufox** stealth browser engine for sites that fingerprint Chromium, a **Monaco-based diff viewer**, **Charts mode** for numeric values, an **execution log**, and the ability to **import Playwright codegen output** as the extractor script (so you don't have to write the click/login flow by hand).
+- Page trackers gained **arbitrary cron schedules**, **debug runs with screenshots**, the **Camoucat** stealth browser engine for sites that fingerprint Chromium, a **Monaco-based diff viewer**, **Charts mode** for numeric values, an **execution log**, and the ability to **import Playwright codegen output** as the extractor script (so you don't have to write the click/login flow by hand).
 - The "user data tags" idea I floated below shipped as project-wide [**user tags**](https://secutils.dev/docs/guides/platform/tags), used to label and filter content across every utility.
 - The custom Web Scraper code lives in [**Retrack**](https://github.com/secutils-dev/retrack/tree/main/components/retrack-web-scraper) (a git submodule at `components/retrack`), and the API/scheduling side lives in `retrack-api`.
 - Authenticated pages are also fully supported now via custom HTTP headers and [**user secrets**](https://secutils.dev/docs/guides/platform/secrets) for credentials.
@@ -86,7 +86,7 @@ I'll skip the boring parts (UI, HTTP APIs, storage) and focus on the content ext
 All browser automation is owned by a separate service, [**Retrack**](https://github.com/secutils-dev/retrack), included in the Secutils.dev mono-repo as a git submodule at `components/retrack`. Retrack itself is two services:
 
 - **Retrack API** (Rust): manages tracker definitions, schedules, and revision history.
-- **Retrack Web Scraper** (Node.js + Playwright + Chromium/Camoufox): runs the actual fetches and extractor scripts.
+- **Retrack Web Scraper** (Node.js + Playwright + Chromium/Camoucat): runs the actual fetches and extractor scripts.
 
 The split is a security choice as much as anything else: a process that drives a real browser at user-supplied URLs has very different threat properties from a stateless API. The full security checklist is in [**"Running web scraping service securely"**](/blog/running-web-scraping-service-securely).
 
@@ -172,14 +172,14 @@ async function extractContent(page: Page, context: WebPageContext<string>) {
 
 Stable JSON stringification matters: an extractor that returns the same logical value should always serialise to the same string, otherwise the change-detection layer will flag spurious diffs.
 
-A few details I've omitted (CDP-based external request capture, cache clearing, screenshot capture for debug runs, headless detection workarounds for stealth scraping with Camoufox) are visible in the [**Retrack source**](https://github.com/secutils-dev/retrack).
+A few details I've omitted (CDP-based external request capture, cache clearing, screenshot capture for debug runs, headless detection workarounds for stealth scraping with Camoucat) are visible in the [**Retrack source**](https://github.com/secutils-dev/retrack).
 
 ## What's next
 
 The Page tracker still has plenty of room to grow:
 
 - Smarter "natural language" extractor authoring (the LLM generates the extractor from a one-line user description, with Playwright codegen capturing the click flow).
-- Better CAPTCHA / WAF handling on top of the Camoufox engine ([**secutils#34**](https://github.com/secutils-dev/secutils/issues/34)).
+- Better CAPTCHA / WAF handling on top of the Camoucat engine ([**secutils#34**](https://github.com/secutils-dev/secutils/issues/34)).
 - Visual-diff snapshots layered on top of the existing screenshot capability ([**secutils#33**](https://github.com/secutils-dev/secutils/issues/33)).
 
 ## Frequently asked questions

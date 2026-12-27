@@ -19,7 +19,7 @@ The previous posts covered scraping mechanics and storage. Today we look at the 
 :::info UPDATE (May 2026)
 Two updates relevant to this post:
 
-- **Authenticated scraping** is supported today. [**Page trackers**](https://secutils.dev/docs/guides/web_scraping/page) accept custom HTTP headers, can use **user secrets** for credentials (so they never appear in plaintext), and tracker extractor scripts can be imported directly from Playwright codegen output to capture full login flows. Stealth-grade scraping is also available via the **Camoufox** browser engine.
+- **Authenticated scraping** is supported today. [**Page trackers**](https://secutils.dev/docs/guides/web_scraping/page) accept custom HTTP headers, can use **user secrets** for credentials (so they never appear in plaintext), and tracker extractor scripts can be imported directly from Playwright codegen output to capture full login flows. Stealth-grade scraping is also available via the **Camoucat** browser engine.
 - **Operational hardening** of the scraper has matured significantly. The dedicated [**"Running web scraping service securely"**](/blog/running-web-scraping-service-securely) post covers the current end-to-end picture (resource isolation, non-root + Chromium sandbox, seccomp, network policies). The IP-validation snippet below still reflects the spirit of the current implementation.
 :::
 

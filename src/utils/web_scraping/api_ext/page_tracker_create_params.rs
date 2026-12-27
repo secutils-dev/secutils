@@ -148,7 +148,7 @@ mod tests {
         "config": { "revisions": 3 },
         "target": {
             "extractor": "export async function execute(p) { return await p.content(); }",
-            "engine": { "type": "camoufox" }
+            "engine": { "type": "camoucat" }
         }
     }
               "#
@@ -164,7 +164,7 @@ mod tests {
                     extractor: "export async function execute(p) { return await p.content(); }"
                         .to_string(),
                     accept_invalid_certificates: false,
-                    engine: Some(ExtractorEngine::Camoufox),
+                    engine: Some(ExtractorEngine::Camoucat),
                 },
                 notifications: false,
                 secrets: SecretsAccess::None,

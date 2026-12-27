@@ -31,7 +31,7 @@ Kratos server and client changes share one stage because they affect the same au
 | 1. Retrack Rust   | Workspace manifests and lockfile                                             | Retrack dependency guide, stage 1                                                                                                                                                                                                                              |
 | 2. Retrack Node   | `.nvmrc`, declared Node engines, and `@types/node`                           | Retrack dependency guide, stage 2                                                                                                                                                                                                                              |
 | 3. Retrack NPM    | Root and scraper packages. Record the selected Playwright version.           | Retrack dependency guide, stage 3                                                                                                                                                                                                                              |
-| 4. Retrack Docker | Base images, UPX, and Camoufox triple                                        | Retrack dependency guide, stage 4                                                                                                                                                                                                                              |
+| 4. Retrack Docker | Base images, UPX, and Camoucat triple                                        | Retrack dependency guide, stage 4                                                                                                                                                                                                                              |
 | 5. Kratos         | Compose `oryd/kratos` image and Web UI `@ory/kratos-client-fetch` together   | `make e2e-up BUILD=1 && make e2e-test ARGS="tests/registration.spec.ts"`                                                                                                                                                                                       |
 | 6. Root Rust      | Retrack pointer first, then root/JWT-tools/perf manifests and `cargo update` | `cargo +nightly fmt --all -- --check && cargo clippy --workspace --all-targets -- -D warnings && cargo sqlx prepare --check && cargo test`                                                                                                                     |
 | 7. Root Node      | Same major as stage 2. Refresh root, Web UI, docs, and E2E lockfiles.        | Web UI lint/test/build, docs typecheck/test/build, and E2E lint                                                                                                                                                                                                |
@@ -75,9 +75,9 @@ Without requested commits, report the uncommitted Retrack changes and pending pa
 
 ### Playwright coordination
 
-Inspect the actual pins in scraper/Web UI `playwright-core`, E2E `@playwright/test`, and Camoufox's PyPI `playwright`.
-Use exact pins. Keep the scraper on Camoufox's minor: its Playwright server rejects other minors with HTTP 428.
-When the `camoufox` wrapper caps Playwright, Web UI and E2E may use a newer minor. Otherwise keep all four on one minor.
+Inspect the actual pins in scraper/Web UI `playwright-core`, E2E `@playwright/test`, and Camoucat's PyPI `playwright`.
+Use exact pins. Keep the scraper on Camoucat's minor: its Playwright server rejects other minors with HTTP 428.
+When the `camoucat` wrapper caps Playwright, Web UI and E2E may use a newer minor. Otherwise keep all four on one minor.
 Use the selected patch across consumers where compatible. Record any required patch difference.
 Update consumers in stages 3, 4, 8, and 11 before completion.
 Run the standalone suite first after the coordinated bump.
@@ -159,7 +159,7 @@ The `no-deprecated-icon-aliases` rule covers JSX aliases, not removals or helper
 ## Docker
 
 Re-pin root image digests with `./dev/scripts/docker-pin-digests.sh`, including unchanged rolling tags.
-Use Retrack's guides for scraper workspace layout and Camoufox builds.
+Use Retrack's guides for scraper workspace layout and Camoucat builds.
 If the Rust image build fails with `No space left on device`, run `make docker-prune` before retry.
 That target deletes dangling images and BuildKit cache.
 Completion requires successful builds and smoke checks against the rebuilt Compose services.

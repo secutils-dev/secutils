@@ -38,15 +38,15 @@ Complete each stage before the next stage starts.
 
 - Update root tooling and scraper dependencies from the Retrack workspace root.
 - Refresh the shared NPM lockfile.
-- Select an exact scraper `playwright-core` version compatible with Camoufox's Python Playwright package.
+- Select an exact scraper `playwright-core` version compatible with Camoucat's Python Playwright package.
 - Inspect worker isolation and sandbox behavior after Node or Playwright changes.
 
-### 4. Retrack Docker and Camoufox
+### 4. Retrack Docker and Camoucat
 
 - Update the API and scraper base images after their manifests and lockfiles are ready.
 - Refresh image digests and applicable UPX pins.
-- Select the Python runtime, Camoufox wrapper, Playwright package, and browser build as a compatibility set.
-- Keep scraper and Camoufox Playwright minor versions aligned.
+- Select the Python runtime, Camoucat wrapper, Playwright package, and browser build as a compatibility set.
+- Keep scraper and Camoucat Playwright minor versions aligned.
 - Build the images with their existing dependency and browser caches.
 - Run package consistency checks and real Chromium/Gecko extraction before accepting the images.
 
@@ -101,7 +101,7 @@ Complete each stage before the next stage starts.
 ### 11. E2E harness
 
 - Update Playwright, its browser binaries, and compatible harness tooling.
-- Coordinate the final Playwright pins across scraper, Camoufox, Web UI, and E2E consumers.
+- Coordinate the final Playwright pins across scraper, Camoucat, Web UI, and E2E consumers.
 - Run standalone tests first, then application E2E, then docs screenshot checks.
 - Compare additional failures against the original dependency baseline before treating them as regressions.
 
@@ -169,7 +169,7 @@ Use [image publishing](image-publishing.md) for registry configuration, build ro
 5. Before PostgreSQL restarts, create fresh backups of globals and every database.
 6. Publish development images through the existing Makefile targets.
 7. Record the published index and platform digests.
-8. Update dev dependencies first: PostgreSQL, Kratos, Camoufox, scraper, Retrack API, then Secutils API and static sites.
+8. Update dev dependencies first: PostgreSQL, Kratos, Camoucat, scraper, Retrack API, then Secutils API and static sites.
 9. Require healthy replacement workloads and actual HTTP/browser behavior before production promotion.
 10. Preserve unique rollback tags before replacing production tags.
 11. Promote the exact development-tested digests to the configured production tags.

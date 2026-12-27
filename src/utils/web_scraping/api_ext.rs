@@ -1871,7 +1871,7 @@ mod tests {
                         target: TrackerTarget::Page(PageTarget {
                             extractor: "export async function execute(p) { await p.goto('https://secutils.dev/'); return await p.content(); }".to_string(),
                             params: None,
-                            engine: Some(ExtractorEngine::Camoufox),
+                            engine: Some(ExtractorEngine::Camoucat),
                             user_agent: None,
                             accept_invalid_certificates: false,
                         }),
@@ -1909,7 +1909,7 @@ mod tests {
                 target: PageTrackerTarget {
                     extractor: "export async function execute(p) { await p.goto('https://secutils.dev/'); return await p.content(); }".to_string(),
                     accept_invalid_certificates: false,
-                    engine: Some(ExtractorEngine::Camoufox),
+                    engine: Some(ExtractorEngine::Camoucat),
                 },
                 notifications: false,
                 secrets: Default::default(),

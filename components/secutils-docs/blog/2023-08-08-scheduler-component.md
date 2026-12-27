@@ -18,7 +18,7 @@ As you might have learned from the [**Q3 2023 iteration plan**](/blog/q3-2023-it
 The scheduler described here was the right starting point, but its scope and shape have changed significantly since this post:
 
 - **Database**: jobs are now persisted in **PostgreSQL** (Secutils.dev migrated off SQLite in `1.0.0-beta.1`, May 2024). The custom SQLite job store referenced below is no longer used.
-- **Trackers**: scheduling for [**Page trackers**](https://secutils.dev/docs/guides/web_scraping/page) and [**API trackers**](https://secutils.dev/docs/guides/web_scraping/api) is now handled by the standalone [**Retrack**](https://github.com/secutils-dev/retrack) service (a git submodule at `components/retrack`). Retrack also added arbitrary `crontab` expressions, debug runs, screenshots, the Camoufox stealth engine, and tracker execution logs.
+- **Trackers**: scheduling for [**Page trackers**](https://secutils.dev/docs/guides/web_scraping/page) and [**API trackers**](https://secutils.dev/docs/guides/web_scraping/api) is now handled by the standalone [**Retrack**](https://github.com/secutils-dev/retrack) service (a git submodule at `components/retrack`). Retrack also added arbitrary `crontab` expressions, debug runs, screenshots, the Camoucat stealth engine, and tracker execution logs.
 - **Notifications**: still scheduled by an in-process Tokio cron job inside the API server, with the same `tokio-cron-scheduler` crate.
 
 So the in-process scheduler still exists for the things tightly coupled to the Secutils.dev API (notifications, periodic housekeeping). Tracker scheduling specifically lives in Retrack now.

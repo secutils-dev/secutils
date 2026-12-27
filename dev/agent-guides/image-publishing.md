@@ -30,7 +30,7 @@ make deploy-dev-api DEPLOY_BUILD_ROUTE=local
 For a remote override, use `DEPLOY_BUILD_ROUTE=remote`:
 
 ```bash
-make deploy-camoufox DEPLOY_BUILD_ROUTE=remote
+make deploy-camoucat DEPLOY_BUILD_ROUTE=remote
 ```
 
 The automatic route sends images in `DEPLOY_REMOTE_IMAGES` to the SSH host.
@@ -112,7 +112,7 @@ Read `.deploy/history.jsonl` for raw records and `.deploy/*.log` for BuildKit ou
 5. Publish the selected development images with the procedure above.
    Run one publish at a time per remote builder.
    Record the published index digest and the digest for the selected platform.
-6. Update development dependencies first: PostgreSQL, auth, Camoufox, scraper, Retrack API, then Secutils API and static sites.
+6. Update development dependencies first: PostgreSQL, auth, Camoucat, scraper, Retrack API, then Secutils API and static sites.
    Wait for each rollout before the next dependent service.
    Keep the existing PostgreSQL distribution and major version for a patch update.
    A shared scraper rollout also affects production consumers.

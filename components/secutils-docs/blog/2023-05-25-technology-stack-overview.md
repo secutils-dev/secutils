@@ -111,7 +111,7 @@ End-to-end coverage runs in [**Playwright**](https://playwright.dev/) against a 
 The biggest architectural change since the original post is that web scraping moved into a dedicated open-source project: [**Retrack**](https://github.com/secutils-dev/retrack). Retrack is included in the mono-repo as a git submodule at `components/retrack` and ships two services:
 
 - **Retrack API** (Rust, port `7676`): manages page and API trackers, schedules execution via cron, stores revision history.
-- **Retrack Web Scraper** (Node.js + Chromium, port `7272`): renders pages with **Playwright** and extracts content. It also supports the **Camoufox** stealth browser engine for sites that aggressively fingerprint headless Chromium.
+- **Retrack Web Scraper** (Node.js + Chromium, port `7272`): renders pages with **Playwright** and extracts content. It also supports the **Camoucat** stealth browser engine for sites that aggressively fingerprint headless Chromium.
 
 Splitting Retrack out means scraping can scale independently from the API and that other projects can reuse the same scheduling/scraping engine. Inside Secutils.dev it powers the unified [**Page tracker**](https://secutils.dev/docs/guides/web_scraping/page) and [**API tracker**](https://secutils.dev/docs/guides/web_scraping/api) features.
 

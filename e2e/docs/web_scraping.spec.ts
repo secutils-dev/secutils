@@ -805,12 +805,12 @@ test.describe('Web scraping guide screenshots', () => {
   test('Browser engine setting', async ({ page }) => {
     test.setTimeout(120000);
 
-    const camoufoxDebugFixture = {
+    const camoucatDebugFixture = {
       durationMs: 4100,
       result: `## Secutils.dev\n\nOpen-source toolbox for security-minded engineers.`,
       target: {
         type: 'page',
-        engine: { type: 'camoufox' },
+        engine: { type: 'camoucat' },
         extractorSource: [
           'export async function execute(page) {',
           "  await page.goto('https://secutils.dev');",
@@ -821,7 +821,7 @@ test.describe('Web scraping guide screenshots', () => {
           '}',
         ].join('\n'),
         logs: [
-          { level: 'info', message: 'Launching camoufox browser…' },
+          { level: 'info', message: 'Launching camoucat browser…' },
           { level: 'info', message: 'Navigating to https://secutils.dev…' },
           { level: 'info', message: 'Page loaded (status 200, 2.4 s)' },
           { level: 'info', message: 'Running extractor script…' },
@@ -835,11 +835,11 @@ test.describe('Web scraping guide screenshots', () => {
       await route.fulfill({
         status: 200,
         contentType: 'application/json',
-        body: JSON.stringify(camoufoxDebugFixture),
+        body: JSON.stringify(camoucatDebugFixture),
       });
     });
 
-    // Step 1: Open the tracker form, enable Advanced mode, select Camoufox.
+    // Step 1: Open the tracker form, enable Advanced mode, select Camoucat.
     await goto(page, '/ws/web_scraping__page');
     const trackPageButton = page.getByRole('button', { name: 'Track page' });
     await expect(trackPageButton).toBeVisible({ timeout: 15000 });
@@ -851,12 +851,12 @@ test.describe('Web scraping guide screenshots', () => {
     await flyout.getByLabel('Advanced mode').check();
     const engineSelect = flyout.getByRole('combobox', { name: 'Browser engine' });
     await expect(engineSelect).toBeVisible();
-    await engineSelect.selectOption('camoufox');
+    await engineSelect.selectOption('camoucat');
 
     await flyout.getByText('Browser engine', { exact: true }).scrollIntoViewIfNeeded();
     await page.screenshot({ path: join(IMG_DIR, 'engine_step1_form.png') });
 
-    // Step 2: Debug with Camoufox and show the engine badge.
+    // Step 2: Debug with Camoucat and show the engine badge.
     const debugButton = flyout.getByRole('button', { name: 'Debug' });
     await expect(debugButton).toBeEnabled();
     await debugButton.click();
@@ -867,7 +867,7 @@ test.describe('Web scraping guide screenshots', () => {
     const extractorStep = modal.getByRole('button', { name: 'Extractor' });
     await expect(modal.getByRole('button', { name: 'Result' })).toBeVisible({ timeout: 15000 });
     await extractorStep.click();
-    await expect(modal.getByText('camoufox', { exact: true })).toBeVisible();
+    await expect(modal.getByText('camoucat', { exact: true })).toBeVisible();
     await page.screenshot({ path: join(IMG_DIR, 'engine_step2_debug.png') });
   });
 

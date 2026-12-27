@@ -109,18 +109,18 @@ services:
       - "7272:7272"
     environment:
       - RETRACK_WEB_SCRAPER_BROWSER_CHROMIUM_NO_SANDBOX=true
-      - RETRACK_WEB_SCRAPER_BROWSER_FIREFOX_WS_ENDPOINT=ws://retrack_web_scraper_camoufox:7777/camoufox
+      - RETRACK_WEB_SCRAPER_BROWSER_FIREFOX_WS_ENDPOINT=ws://retrack_web_scraper_camoucat:7777/camoucat
       - RETRACK_WEB_SCRAPER_EXTRACTOR_SANDBOX_EXTRA_ALLOWED_MODULES=node:crypto
     depends_on:
-      - retrack_web_scraper_camoufox
+      - retrack_web_scraper_camoucat
     restart: unless-stopped
     networks:
       - net
 
-  retrack_web_scraper_camoufox:
+  retrack_web_scraper_camoucat:
     build:
       context: ../../components/retrack
-      dockerfile: Dockerfile.web-scraper-camoufox
+      dockerfile: Dockerfile.web-scraper-camoucat
     ports:
       - "7777:7777"
     environment: []

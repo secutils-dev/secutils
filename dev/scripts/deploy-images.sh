@@ -27,7 +27,7 @@ image_paths() {
     secutils-docs) CONTEXT=.; DOCKERFILE=Dockerfile.docs ;;
     retrack-api) CONTEXT=components/retrack; DOCKERFILE=Dockerfile ;;
     retrack-web-scraper) CONTEXT=components/retrack; DOCKERFILE=Dockerfile.web-scraper ;;
-    retrack-web-scraper-camoufox) CONTEXT=components/retrack; DOCKERFILE=Dockerfile.web-scraper-camoufox ;;
+    retrack-web-scraper-camoucat) CONTEXT=components/retrack; DOCKERFILE=Dockerfile.web-scraper-camoucat ;;
     *) fail "Unknown image: $1" ;;
   esac
 }

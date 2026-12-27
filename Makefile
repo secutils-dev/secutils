@@ -14,7 +14,7 @@ DEPLOY_REGISTRY     	?=
 DEPLOY_PLATFORM     	?= linux/arm64
 DEPLOY_DEV_TAG      	?= latest
 DEPLOY_PROD_TAG     	?=
-DEPLOY_CAMOUFOX_TAG 	?=
+DEPLOY_CAMOUCAT_TAG 	?=
 DEPLOY_BUILD_ROUTE       ?= auto
 DEPLOY_REMOTE_IMAGES     ?=
 DEPLOY_REMOTE_HOST       ?=
@@ -24,14 +24,14 @@ DEPLOY_REMOTE_BUILDER    ?= secutils-deploy
 DEPLOY_REMOTE_MEMORY     ?= 2g
 DEPLOY_REMOTE_CPU_QUOTA  ?= 100000
 DEPLOY_REMOTE_MIN_FREE_GB ?= 8
-export DEPLOY_REGISTRY DEPLOY_PLATFORM DEPLOY_DEV_TAG DEPLOY_PROD_TAG DEPLOY_CAMOUFOX_TAG
+export DEPLOY_REGISTRY DEPLOY_PLATFORM DEPLOY_DEV_TAG DEPLOY_PROD_TAG DEPLOY_CAMOUCAT_TAG
 export DEPLOY_BUILD_ROUTE DEPLOY_REMOTE_IMAGES DEPLOY_REMOTE_HOST DEPLOY_REMOTE_DOCKER
 export DEPLOY_REMOTE_DIR DEPLOY_REMOTE_BUILDER DEPLOY_REMOTE_MEMORY DEPLOY_REMOTE_CPU_QUOTA DEPLOY_REMOTE_MIN_FREE_GB
 
 .PHONY: dev-up dev-down api webui webui-test docs e2e-up e2e-down e2e-test e2e-test-loop e2e-standalone-test docs-screenshots docs-screenshots-loop docs-screenshots-diff docs-screenshots-analyze agent-push agent-pull clean docker-df docker-prune docker-prune-images docker-prune-buildcache docker-pin-digests perf perf-analyze perf-report
 .PHONY: deploy-dev deploy-dev-api deploy-dev-webui deploy-dev-docs deploy-dev-retrack-api deploy-dev-retrack-scraper
 .PHONY: deploy-prod deploy-prod-api deploy-prod-webui deploy-prod-docs deploy-prod-retrack-api deploy-prod-retrack-scraper
-.PHONY: deploy-camoufox deploy-health deploy-stats
+.PHONY: deploy-camoucat deploy-health deploy-stats
 .PHONY: deploy-tools deploy-mars-dev tools-bundles tools-og tools-og-loop tools-check tools-verify e2e-tools-test
 
 ## ---------- Development ----------
@@ -182,9 +182,9 @@ _require-deploy-prod-tag: _require-deploy-registry
 	@test -n "$(DEPLOY_PROD_TAG)" || \
 		{ echo "Error: DEPLOY_PROD_TAG not set in deploy.env."; exit 1; }
 
-_require-deploy-camoufox-tag: _require-deploy-registry
-	@test -n "$(DEPLOY_CAMOUFOX_TAG)" || \
-		{ echo "Error: DEPLOY_CAMOUFOX_TAG not set in deploy.env."; exit 1; }
+_require-deploy-camoucat-tag: _require-deploy-registry
+	@test -n "$(DEPLOY_CAMOUCAT_TAG)" || \
+		{ echo "Error: DEPLOY_CAMOUCAT_TAG not set in deploy.env."; exit 1; }
 
 deploy-dev: _require-deploy-registry ## Build & push all images for dev (DEV_TAG).
 deploy-dev: deploy-dev-api deploy-dev-webui deploy-dev-docs deploy-dev-retrack-api deploy-dev-retrack-scraper
@@ -222,8 +222,8 @@ deploy-prod-retrack-api: _require-deploy-prod-tag
 deploy-prod-retrack-scraper: _require-deploy-prod-tag
 	$(call _buildx_push,retrack-web-scraper,$(DEPLOY_PROD_TAG),-f components/retrack/Dockerfile.web-scraper components/retrack)
 
-deploy-camoufox: _require-deploy-camoufox-tag ## Build & push the Camoufox web scraper image.
-	$(call _buildx_push,retrack-web-scraper-camoufox,$(DEPLOY_CAMOUFOX_TAG),-f components/retrack/Dockerfile.web-scraper-camoufox components/retrack)
+deploy-camoucat: _require-deploy-camoucat-tag ## Build & push the Camoucat web scraper image.
+	$(call _buildx_push,retrack-web-scraper-camoucat,$(DEPLOY_CAMOUCAT_TAG),-f components/retrack/Dockerfile.web-scraper-camoucat components/retrack)
 
 ## ---------- Agent Workspace Sync ----------
 

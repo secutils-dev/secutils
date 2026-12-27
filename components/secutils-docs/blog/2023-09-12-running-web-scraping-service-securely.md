@@ -18,7 +18,7 @@ In an [**earlier post**](/blog/q3-2023-update-notifications) I talked about the 
 This post still reflects the current security model, with a few naming updates:
 
 - The web scraper used to be called **secutils-web-scraper**. It is now part of the standalone open-source [**Retrack**](https://github.com/secutils-dev/retrack) project (a git submodule at `components/retrack` in the Secutils.dev mono-repo) and runs as the **Retrack Web Scraper** on port `7272`.
-- The "Resources Tracker" feature is now the unified [**Page tracker**](https://secutils.dev/docs/guides/web_scraping/page), there is also a separate [**API tracker**](https://secutils.dev/docs/guides/web_scraping/api) for HTTP API responses. Page trackers can also use the **Camoufox** stealth browser engine in addition to Chromium.
+- The "Resources Tracker" feature is now the unified [**Page tracker**](https://secutils.dev/docs/guides/web_scraping/page), there is also a separate [**API tracker**](https://secutils.dev/docs/guides/web_scraping/api) for HTTP API responses. Page trackers can also use the **Camoucat** stealth browser engine in addition to Chromium.
 - The IP-validation logic is enforced in two places: in the Rust validator before a tracker is scheduled, and in Kubernetes `NetworkPolicy` rules at the egress layer.
 
 The principles below have not changed, the references and class names have.
@@ -28,7 +28,7 @@ For a deeper dive into the scraping mechanics themselves, see [**"How to track a
 
 ## The threat model in one paragraph
 
-The Retrack Web Scraper drives a real Chromium (or Camoufox) browser at user-supplied URLs. That makes it a powerful tool, and it makes it a great target. The two failure modes that matter most are **server-side request forgery** ("user points the browser at our internal network") and **resource exhaustion** ("user points the browser at a 5 GB MP4"). Everything below is about closing or shrinking those classes of failure.
+The Retrack Web Scraper drives a real Chromium (or Camoucat) browser at user-supplied URLs. That makes it a powerful tool, and it makes it a great target. The two failure modes that matter most are **server-side request forgery** ("user points the browser at our internal network") and **resource exhaustion** ("user points the browser at a 5 GB MP4"). Everything below is about closing or shrinking those classes of failure.
 
 ## 1. Input validation
 
@@ -131,7 +131,7 @@ const browser = await chromium.launch({
 });
 ```
 
-Camoufox (Secutils.dev's stealth engine for sites that fingerprint Chromium) takes the same option. Don't ship a scraper without one of them on.
+Camoucat (Secutils.dev's stealth engine for sites that fingerprint Chromium) takes the same option. Don't ship a scraper without one of them on.
 
 ## 5. Network policies
 

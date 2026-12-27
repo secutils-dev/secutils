@@ -385,12 +385,12 @@ test.describe('Page Tracker Debug Panel', () => {
   });
 
   test.describe('engine selection', () => {
-    test('shows camoufox engine badge in debug results', async ({ page }) => {
-      const camoufoxResult: PageDebugResult = {
+    test('shows camoucat engine badge in debug results', async ({ page }) => {
+      const camoucatResult: PageDebugResult = {
         ...debugResultSimple(),
-        target: { ...debugResultSimple().target, engine: { type: 'camoufox' } },
+        target: { ...debugResultSimple().target, engine: { type: 'camoucat' } },
       };
-      await mockDebugEndpoint(page, camoufoxResult);
+      await mockDebugEndpoint(page, camoucatResult);
       const flyout = await openTrackerFlyout(page);
       await clickDebug(flyout);
 
@@ -399,7 +399,7 @@ test.describe('Page Tracker Debug Panel', () => {
       await expect(extractorStep).toBeVisible({ timeout: 15000 });
       await extractorStep.click();
 
-      await expect(modal.getByText('camoufox', { exact: true })).toBeVisible();
+      await expect(modal.getByText('camoucat', { exact: true })).toBeVisible();
     });
 
     test('engine selector is visible only in advanced mode', async ({ page }) => {
@@ -411,7 +411,7 @@ test.describe('Page Tracker Debug Panel', () => {
       await expect(flyout.getByRole('combobox', { name: 'Browser engine' })).toBeVisible();
     });
 
-    test('sends engine in debug request when camoufox selected', async ({ page }) => {
+    test('sends engine in debug request when camoucat selected', async ({ page }) => {
       let capturedTarget: unknown = null;
       await page.route('**/api/web_scraping/page_trackers/_debug', async (route) => {
         const postData = route.request().postDataJSON();
@@ -421,20 +421,20 @@ test.describe('Page Tracker Debug Panel', () => {
           contentType: 'application/json',
           body: JSON.stringify({
             ...debugResultSimple(),
-            target: { ...debugResultSimple().target, engine: { type: 'camoufox' } },
+            target: { ...debugResultSimple().target, engine: { type: 'camoucat' } },
           }),
         });
       });
 
       const flyout = await openTrackerFlyout(page);
       await flyout.getByLabel('Advanced mode').check();
-      await flyout.getByRole('combobox', { name: 'Browser engine' }).selectOption('camoufox');
+      await flyout.getByRole('combobox', { name: 'Browser engine' }).selectOption('camoucat');
       await clickDebug(flyout);
 
       const modal = getDebugModal(page);
       await expect(modal.getByRole('button', { name: 'Result' })).toBeVisible({ timeout: 15000 });
 
-      expect(capturedTarget).toHaveProperty('engine', { type: 'camoufox' });
+      expect(capturedTarget).toHaveProperty('engine', { type: 'camoucat' });
     });
 
     test('does not send engine in debug request when chromium selected', async ({ page }) => {

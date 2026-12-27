@@ -63,13 +63,13 @@ mod tests {
         let target = PageTrackerTarget {
             extractor: "export async function execute(p) { return await p.content(); }".to_string(),
             accept_invalid_certificates: false,
-            engine: Some(ExtractorEngine::Camoufox),
+            engine: Some(ExtractorEngine::Camoucat),
         };
         assert_eq!(
             serde_json::from_str::<PageTrackerTarget>(
                 &json!({
                     "extractor": "export async function execute(p) { return await p.content(); }",
-                    "engine": { "type": "camoufox" }
+                    "engine": { "type": "camoucat" }
                 })
                 .to_string()
             )?,

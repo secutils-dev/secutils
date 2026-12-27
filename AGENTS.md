@@ -11,7 +11,7 @@ Read each applicable guide before changes to its surface. A task can require sev
 | Trigger                                                                                              | Read                                                                               |
 |------------------------------------------------------------------------------------------------------|------------------------------------------------------------------------------------|
 | Service topology, ports, or repository layout                                                        | [ARCHITECTURE.md](ARCHITECTURE.md)                                                 |
-| Changes inside the Retrack submodule, including scraper or Camoufox work                             | [components/retrack/AGENTS.md](components/retrack/AGENTS.md)                       |
+| Changes inside the Retrack submodule, including scraper or Camoucat work                             | [components/retrack/AGENTS.md](components/retrack/AGENTS.md)                       |
 | Tool apps in `dev/tools/` (MARS included), their bundles, skills, OG images, or `e2e/tools/` tests   | [dev/tools/AGENTS.md](dev/tools/AGENTS.md)                                         |
 | Product-wide dependency upgrades across Retrack, Secutils, tools, and the sibling product | [dev/agent-guides/product-wide-upgrade.md](dev/agent-guides/product-wide-upgrade.md) |
 | Targeted dependency upgrades, runtime versions, Docker base images, or Retrack pointer upgrades | [dev/agent-guides/dependency-upgrades.md](dev/agent-guides/dependency-upgrades.md) |

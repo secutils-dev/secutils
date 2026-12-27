@@ -563,12 +563,12 @@ export default function PageTrackerEditFlyout({ onClose, tracker }: Props) {
           {isAdvancedMode ? (
             <EuiFormRow
               label="Browser engine"
-              helpText="Choose the browser engine for running the content extractor script. Camoufox is a Firefox-based engine with better anti-fingerprinting for pages that block automated browsers."
+              helpText="Choose the browser engine for running the content extractor script. Camoucat is a Firefox-based engine with better anti-fingerprinting for pages that block automated browsers."
             >
               <EuiSelect
                 options={[
                   { value: 'chromium', text: 'Chromium' },
-                  { value: 'camoufox', text: 'Camoufox' },
+                  { value: 'camoucat', text: 'Camoucat' },
                 ]}
                 value={engine}
                 onChange={(e) => setEngine(e.target.value)}

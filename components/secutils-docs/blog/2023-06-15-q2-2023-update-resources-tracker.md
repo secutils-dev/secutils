@@ -14,7 +14,7 @@ As the end of "Q2 2023 - Apr-Jun" milestone (that's how I structure [my roadmap]
 <!--truncate-->
 
 :::info UPDATE (May 2026)
-The "Resources tracker" described in this post shipped in `1.0.0-alpha.2` and was later merged with the "Content tracker" into a single, more capable [**Page tracker**](https://secutils.dev/docs/guides/web_scraping/page) feature. Today scheduling and execution are handled by the standalone [**Retrack**](https://github.com/secutils-dev/retrack) project (included as a git submodule at `components/retrack`), and Secutils.dev also supports [**API trackers**](https://secutils.dev/docs/guides/web_scraping/api), Playwright codegen import, the Camoufox stealth browser engine, debug runs with screenshots, custom cron schedules, and Monaco-based diffs.
+The "Resources tracker" described in this post shipped in `1.0.0-alpha.2` and was later merged with the "Content tracker" into a single, more capable [**Page tracker**](https://secutils.dev/docs/guides/web_scraping/page) feature. Today scheduling and execution are handled by the standalone [**Retrack**](https://github.com/secutils-dev/retrack) project (included as a git submodule at `components/retrack`), and Secutils.dev also supports [**API trackers**](https://secutils.dev/docs/guides/web_scraping/api), Playwright codegen import, the Camoucat stealth browser engine, debug runs with screenshots, custom cron schedules, and Monaco-based diffs.
 :::
 
 ![Resources trackers](https://secutils.dev/docs/img/blog/2023-06-15_resources_trackers.png)

@@ -36,7 +36,7 @@ Rebuild the Compose service before assertions against changed source:
 make e2e-up BUILD=1 ONLY=secutils_webui
 ```
 
-`ONLY=` and `SKIP=` narrow builds, including expensive Rust and Camoufox images.
+`ONLY=` and `SKIP=` narrow builds, including expensive Rust and Camoucat images.
 If behavior disagrees with source, inspect the served container asset before debugging the test.
 
 ## Write tests

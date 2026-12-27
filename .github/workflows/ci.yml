@@ -252,7 +252,7 @@ jobs:
       - name: Save Docker images
         run: >
           docker save
-          ci-retrack ci-retrack-web-scraper ci-retrack-web-scraper-camoufox
+          ci-retrack ci-retrack-web-scraper ci-retrack-web-scraper-camoucat
           ci-secutils-api ci-secutils-docs ci-secutils-webui
           | zstd -T0 -3 > docker-images.tar.zst
 

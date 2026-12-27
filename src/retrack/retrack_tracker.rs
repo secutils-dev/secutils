@@ -232,7 +232,7 @@ mod tests {
             target: TrackerTarget::Page(PageTarget {
                 extractor: "return document.title;".to_string(),
                 params: None,
-                engine: Some(ExtractorEngine::Camoufox),
+                engine: Some(ExtractorEngine::Camoucat),
                 user_agent: None,
                 accept_invalid_certificates: false,
             }),
@@ -254,7 +254,7 @@ mod tests {
             "type": "page",
             "extractor": "return document.title;",
             "engine": {
-              "type": "camoufox"
+              "type": "camoucat"
             }
           },
           "notifications": false

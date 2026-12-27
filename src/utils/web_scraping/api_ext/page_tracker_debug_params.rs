@@ -56,9 +56,9 @@ mod tests {
     #[test]
     fn deserialization_with_engine() -> anyhow::Result<()> {
         let params: PageTrackerDebugParams = serde_json::from_str(
-            r#"{ "target": { "extractor": "export async function execute(p) { return await p.content(); }", "engine": { "type": "camoufox" } }, "secrets": { "type": "none" } }"#,
+            r#"{ "target": { "extractor": "export async function execute(p) { return await p.content(); }", "engine": { "type": "camoucat" } }, "secrets": { "type": "none" } }"#,
         )?;
-        assert_eq!(params.target.engine, Some(ExtractorEngine::Camoufox));
+        assert_eq!(params.target.engine, Some(ExtractorEngine::Camoucat));
 
         let params: PageTrackerDebugParams = serde_json::from_str(
             r#"{ "target": { "extractor": "export async function execute(p) { return await p.content(); }", "engine": { "type": "chromium" } }, "secrets": { "type": "none" } }"#,
