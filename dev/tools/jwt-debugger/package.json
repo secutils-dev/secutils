@@ -9,7 +9,7 @@
     "test": "npm run build && node --test test/*.test.mjs"
   },
   "dependencies": {
-    "jose": "6.2.18"
+    "jose": "6.3.1"
   },
   "devDependencies": {
     "esbuild": "0.28.2"

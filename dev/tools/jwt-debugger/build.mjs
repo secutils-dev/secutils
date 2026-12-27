@@ -12,5 +12,5 @@ await build({
     target: 'es2023',
     outfile: 'dist/jose.js',
     legalComments: 'inline',
-    banner: { js: `/*! jose 6.2.18\n${license}\n*/` },
+    banner: { js: `/*! jose 6.3.1\n${license}\n*/` },
 });

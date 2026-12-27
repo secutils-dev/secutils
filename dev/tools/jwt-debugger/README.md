@@ -1,6 +1,6 @@
 # JWT browser bundle
 
-The JWT Debugger embeds `jose` 6.2.18 for HMAC signing and verification.
+The JWT Debugger embeds `jose` 6.3.1 for HMAC signing and verification.
 The bundle includes the MIT license notice and requires no CDN request.
 Version 6 uses ES modules instead of the previous UMD build.
 
