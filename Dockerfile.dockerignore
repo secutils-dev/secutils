@@ -17,6 +17,8 @@
 *.md
 *.dockerignore
 .env
+deploy.env
+.deploy
 .nvmrc
 Dockerfile*
 LICENSE

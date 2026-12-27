@@ -16,6 +16,8 @@ dist/
 
 # Environment and secrets
 .env
+deploy.env
+.deploy/
 
 # Testing
 e2e/
