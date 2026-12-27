@@ -6,7 +6,18 @@ Tool apps and `dev/tools/shared/libs/*` pin their own bundle dependencies. Read 
 
 ## Upgrade sequence
 
-For a product-wide upgrade, use these eleven stages in order.
+For a product-wide upgrade, include Retrack, Secutils, tool apps, and the sibling `secutils-dev` repository.
+Find the sibling checkout from the parent directory or its configured remote.
+Read its `AGENTS.md` before changes there.
+Inspect repository status and existing development data before the first stage.
+Preserve unrelated files and database volumes throughout the upgrade.
+
+Inventory manifests, lockfiles, Makefiles, Dockerfiles, CI workflows, Markdown, and tool HTML before selecting versions.
+Inspect Docusaurus output and the published `https://secutils.dev/llms.txt` and `https://secutils.dev/api-docs/openapi.json`.
+Use the newest compatible releases rather than incompatible major versions.
+Record each compatibility hold with the consumer requirement or reproduced error.
+
+Use these stages in order.
 For a targeted upgrade, use the applicable stages and preserve their prerequisite order.
 Each stage must pass its gate before the next stage starts.
 Keep each stage individually committable. Commit only when the user requests it.
@@ -28,12 +39,30 @@ Kratos server and client changes share one stage because they affect the same au
 | 9. Docs NPM       | Docusaurus and Markdown pipeline                                             | `npm --prefix components/secutils-docs run typecheck && npm --prefix components/secutils-docs test && npm --prefix components/secutils-docs run build && npm --prefix components/secutils-docs run check-llms`                                                 |
 | 10. Root Docker   | API, Web UI, and docs base images/UPX                                        | `make docker-api && make docker-webui && make docker-docs && make e2e-up BUILD=1`, then HTTP smoke checks for `/api/status`, `/`, and `/docs/`                                                                                                                 |
 | 11. E2E harness   | Playwright, ESLint, TypeScript-ESLint, and globals                           | Install Chromium from `e2e/`, then `make e2e-standalone-test && make e2e-test && make docs-screenshots`                                                                                                                                                        |
+| 12. Security tools | CDN libraries and the embedded JOSE bundle | Tool guide checks, JOSE unit tests, and affected browser specs |
+| 13. PDF/Forecast | App bundles, build tooling, and transitive security fixes | Reproducible installs, typechecks, builds, audits, and real PDF extraction in Chromium, Firefox, and WebKit |
+| 14. MARS | Editor, renderers, sanitizer, and Transformers.js consumers | MARS guide checks, all model/dtype evaluations, affected browser suites, and real GPU smart-search checks |
+| 15. Other bundles | The shared 3MF importer and every discovered bundle | Importer tests, `make tools-bundles`, `make tools-verify`, and `make tools-check` with the sibling promo path |
+| 16. Sibling product | Rust → Node → Web UI → Docker → E2E | The sibling guide's stage gates, full-stack E2E, and agent-skill digests against local Secutils sources |
+| 17. Final synchronization | Generated artifacts, requested commits/pushes, and CI | Reviewed diff, final fetch/rebase in each repository, exact Retrack pointer, and passing latest CI |
 
 Read Ory release notes for registration, login, and recovery schema changes at stage 5.
 Read EUI, React, and Parcel release notes at stage 8.
 Read [docs output](docs-output.md) at stage 9 and for docs-serving changes at stage 10.
 Read [E2E](e2e.md) before stack verification and [screenshots](docs-screenshots.md) before screenshot regeneration.
 The final Playwright gate requires all three full suites. Partial suites miss network and DNS regressions.
+
+### Final record and optional publication
+
+Record an ordered table of changes, commands, results, compatibility holds, and final repository SHAs.
+Separate pre-existing failures from regressions through baseline comparisons.
+Record remaining advisories instead of reporting a zero audit count for every package.
+For step-by-step actions, read [the product-wide upgrade procedure](product-wide-upgrade.md).
+
+Image publication, tool publication, and live restarts are separate operations.
+When the user requests them, use [image publishing](image-publishing.md) and the tool deployment guide.
+Ask whether live restarts include shared PostgreSQL and whether publication includes responder-backed tools.
+Complete the upgrade record even when publication remains outside the requested scope.
 
 ### Retrack pointer: stage 6
 
@@ -134,3 +163,9 @@ Use Retrack's guides for scraper workspace layout and Camoufox builds.
 If the Rust image build fails with `No space left on device`, run `make docker-prune` before retry.
 That target deletes dangling images and BuildKit cache.
 Completion requires successful builds and smoke checks against the rebuilt Compose services.
+
+For Buildx CI failures, inspect the action's release index before changing the selected version.
+A published release can precede its entry in that index.
+The supported Git source URL bypasses the index.
+Preserve its release tag so that Compose receives a semantic version rather than a bare commit hash.
+Run the resulting binary's version command and an actual Compose build before accepting this workaround.
