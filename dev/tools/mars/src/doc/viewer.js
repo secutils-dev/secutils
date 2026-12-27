@@ -61,7 +61,7 @@ const renderedHook = () => {
 let threadHooks = {};
 let pendingReveal = null;
 
-const MERMAID_URL = 'https://cdn.jsdelivr.net/npm/mermaid@12.3.0/dist/mermaid.esm.min.mjs';
+const MERMAID_URL = 'https://cdn.jsdelivr.net/npm/mermaid@12.4.1/dist/mermaid.esm.min.mjs';
 const TOPOJSON_URL = 'https://esm.sh/topojson-client@3.1.0?bundle';
 const MD_FILE_EXT = /\.(md|markdown|txt|mdx)$/i;
 const FRONTMATTER_TITLE_RE = /^title:\s*['"]?(.+?)['"]?\s*$/m;
