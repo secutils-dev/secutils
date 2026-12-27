@@ -27,7 +27,7 @@ missing or older than the sources here.
 |---------------------------|-------------|-------------------------------------------------|
 | `@llamaindex/liteparse`   | `1.5.3`     | exact pin -- we patch its internals via stubs   |
 | `tesseract.js`            | `^7.0.0`    | OCR engine; lazy-fetches worker + lang from CDN |
-| `vite`                    | `^8.3.8`    | bundler                                         |
+| `vite`                    | `^8.4.4`    | bundler                                         |
 | (vendored) `pdfjs-dist`   | `5.6.205`   | shipped inside `@llamaindex/liteparse` itself   |
 
 The `pdfjs-dist` build is **not** a direct dep -- we alias
