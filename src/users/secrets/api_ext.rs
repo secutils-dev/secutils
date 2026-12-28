@@ -188,7 +188,7 @@ impl<'a, 'u, DR: DnsResolver, ET: EmailTransport> SecretsApiExt<'a, 'u, DR, ET> 
         }
 
         Ok(UserSecret {
-            tags: updated_tags.unwrap_or(secret.tags),
+            tags: updated_tags,
             encrypted_value: None,
             ..secret
         })
@@ -686,12 +686,16 @@ mod tests {
         let mock_user = mock_user()?;
         api.db.upsert_user(&mock_user).await?;
 
+        let tag = api
+            .db
+            .insert_user_tag(mock_user.id, "tag", "default")
+            .await?;
         let secrets_api = api.secrets(&mock_user);
         let created = secrets_api
             .create_secret(SecretCreateParams {
                 name: "MY_KEY".into(),
                 value: "old-value".into(),
-                tag_ids: vec![],
+                tag_ids: vec![tag.id],
             })
             .await?;
 
@@ -705,6 +709,10 @@ mod tests {
             )
             .await?;
         assert_eq!(updated.name, "MY_KEY");
+        let stored = secrets_api.list_secrets().await?;
+        assert_eq!(stored[0].tags.len(), 1);
+        assert_eq!(stored[0].tags[0].id, tag.id);
+        assert_eq!(updated.tags, stored[0].tags);
 
         let decrypted = secrets_api
             .get_decrypted_secrets(&SecretsAccess::All)
