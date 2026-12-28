@@ -1,0 +1,17 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "\nUPDATE user_data_secrets SET value = COALESCE($1, value), updated_at = $2\nWHERE user_id = $3 AND id = $4\n            ",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Bytea",
+        "Timestamptz",
+        "Uuid",
+        "Uuid"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "968a6e8068e96c8274b9e6f4bdeb611609091d54449154e7a563ab9d7c11783a"
+}

@@ -214,22 +214,22 @@ VALUES ($1, $2, $3, $4, $5, $6)
         Ok(tags)
     }
 
-    /// Updates the encrypted value of an existing secret (and optionally associated tags).
+    /// Updates a secret and returns its resulting tags.
+    /// When `secret.encrypted_value` is `None`, the stored value is left unchanged.
     /// When `tag_ids` is `Some`, tags are replaced; when `None`, tags are left unchanged.
     pub async fn update_user_secret(
         &self,
         user_id: UserId,
         secret: &UserSecret,
         tag_ids: Option<Vec<Uuid>>,
-    ) -> anyhow::Result<Option<Vec<EntityTag>>> {
-        let encrypted_value = secret.encrypted_value.as_deref().unwrap_or_default();
+    ) -> anyhow::Result<Vec<EntityTag>> {
         let mut tx = self.pool.begin().await?;
         let result = query!(
             r#"
-UPDATE user_data_secrets SET value = $1, updated_at = $2
+UPDATE user_data_secrets SET value = COALESCE($1, value), updated_at = $2
 WHERE user_id = $3 AND id = $4
             "#,
-            encrypted_value,
+            secret.encrypted_value.as_deref(),
             secret.updated_at,
             *user_id,
             secret.id
@@ -245,9 +245,12 @@ WHERE user_id = $3 AND id = $4
         }
 
         let updated_tags = if let Some(ref tag_ids) = tag_ids {
-            Some(Self::set_secret_tags(&mut *tx, secret.id, tag_ids).await?)
+            Self::set_secret_tags(&mut *tx, secret.id, tag_ids).await?
         } else {
-            None
+            Self::fetch_secret_tags(&mut *tx, &[secret.id])
+                .await?
+                .remove(&secret.id)
+                .unwrap_or_default()
         };
 
         tx.commit().await?;
@@ -281,6 +284,13 @@ RETURNING id as "id!", user_id as "user_id!", name as "name!", value as "value!"
         &self,
         entity_ids: &[Uuid],
     ) -> anyhow::Result<HashMap<Uuid, Vec<EntityTag>>> {
+        Self::fetch_secret_tags(self.pool, entity_ids).await
+    }
+
+    async fn fetch_secret_tags<'a>(
+        executor: impl sqlx::Executor<'a, Database = Postgres>,
+        entity_ids: &[Uuid],
+    ) -> anyhow::Result<HashMap<Uuid, Vec<EntityTag>>> {
         if entity_ids.is_empty() {
             return Ok(HashMap::new());
         }
@@ -296,7 +306,7 @@ ORDER BY t.name ASC
             "#,
             entity_ids
         )
-        .fetch_all(self.pool)
+        .fetch_all(executor)
         .await?;
 
         Ok(group_entity_tags(rows))
@@ -914,8 +924,7 @@ mod tests {
         updated.updated_at = OffsetDateTime::now_utc();
         let tags = secrets_db
             .update_user_secret(user.id, &updated, Some(vec![tag_b]))
-            .await?
-            .unwrap();
+            .await?;
         assert_eq!(tags.len(), 1);
         assert_eq!(tags[0].name, "beta");
 
@@ -938,8 +947,7 @@ mod tests {
         updated.updated_at = OffsetDateTime::now_utc();
         let tags = secrets_db
             .update_user_secret(user.id, &updated, Some(vec![]))
-            .await?
-            .unwrap();
+            .await?;
         assert!(tags.is_empty());
 
         Ok(())
