@@ -184,13 +184,9 @@ impl<'a, 'u, DR: DnsResolver, ET: EmailTransport> ScriptsApiExt<'a, 'u, DR, ET> 
     ) -> anyhow::Result<UserScript> {
         Self::validate_content(&params.content)?;
 
-        let scripts_db = self.api.db.scripts();
-        let existing_script = scripts_db
-            .get_user_script_by_id(self.user.id, id)
-            .await?
-            .ok_or_else(|| {
-                anyhow::Error::from(Error::not_found(format!("Script '{id}' not found.")))
-            })?;
+        let existing_script = self.get_script(id).await?.ok_or_else(|| {
+            anyhow::Error::from(Error::not_found(format!("Script '{id}' not found.")))
+        })?;
 
         let script = UserScript {
             content: params.content,
@@ -201,7 +197,10 @@ impl<'a, 'u, DR: DnsResolver, ET: EmailTransport> ScriptsApiExt<'a, 'u, DR, ET> 
             ..existing_script
         };
 
-        let tags = scripts_db
+        let tags = self
+            .api
+            .db
+            .scripts()
             .update_user_script(self.user.id, &script, params.tag_ids)
             .await?;
 
@@ -777,13 +776,17 @@ mod tests {
         let mock_user = mock_user()?;
         api.db.upsert_user(&mock_user).await?;
 
+        let tag = api
+            .db
+            .insert_user_tag(mock_user.id, "tag", "default")
+            .await?;
         let scripts_api = api.scripts(&mock_user);
         let created = scripts_api
             .create_script(ScriptCreateParams {
                 name: "MY_SCRIPT".into(),
                 script_type: "responder".into(),
                 content: "old-content".into(),
-                tag_ids: vec![],
+                tag_ids: vec![tag.id],
             })
             .await?;
 
@@ -798,10 +801,13 @@ mod tests {
             .await?;
         assert_eq!(updated.name, "MY_SCRIPT");
         assert_eq!(updated.content, "new-content");
+        assert_eq!(updated.tags.len(), 1);
+        assert_eq!(updated.tags[0].id, tag.id);
 
         // Verify the update persisted
         let script = scripts_api.get_script(created.id).await?.unwrap();
         assert_eq!(script.content, "new-content");
+        assert_eq!(script.tags, updated.tags);
 
         Ok(())
     }

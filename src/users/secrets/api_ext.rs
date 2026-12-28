@@ -153,6 +153,12 @@ impl<'a, 'u, DR: DnsResolver, ET: EmailTransport> SecretsApiExt<'a, 'u, DR, ET> 
         id: Uuid,
         params: SecretUpdateParams,
     ) -> anyhow::Result<UserSecret> {
+        if params.value.is_none() && params.tag_ids.is_none() {
+            return Err(anyhow::Error::from(Error::client(format!(
+                "Either new value or tags should be provided ({id})."
+            ))));
+        }
+
         let secrets_db = self.api.db.secrets();
         let existing_secret = secrets_db
             .get_user_secrets(self.user.id, false)
@@ -413,6 +419,7 @@ mod tests {
         MAX_SECRET_VALUE_LENGTH, SecretCreateParams, SecretUpdateParams, is_valid_secret_name,
     };
     use crate::{
+        error::Error,
         retrack::tests::mock_retrack_tracker,
         tests::{mock_api_with_config, mock_config, mock_user, schema_example},
         users::SecretsAccess,
@@ -420,6 +427,7 @@ mod tests {
             Responder, ResponderLocation, ResponderMethod, ResponderPathType, ResponderSettings,
         },
     };
+    use actix_web::{ResponseError, http::StatusCode};
     use httpmock::MockServer;
     use sqlx::PgPool;
     use time::OffsetDateTime;
@@ -772,6 +780,45 @@ mod tests {
                 Some("old-value")
             );
         }
+
+        Ok(())
+    }
+
+    #[sqlx::test(migrator = "crate::MIGRATOR")]
+    async fn update_secret_rejects_empty_update(pool: PgPool) -> anyhow::Result<()> {
+        let mut config = mock_config()?;
+        config.security.secrets_encryption_key = Some(TEST_ENCRYPTION_KEY.to_string());
+        let api = mock_api_with_config(pool, config).await?;
+        let mock_user = mock_user()?;
+        api.db.upsert_user(&mock_user).await?;
+
+        let secrets_api = api.secrets(&mock_user);
+        let created = secrets_api
+            .create_secret(SecretCreateParams {
+                name: "MY_KEY".into(),
+                value: "old-value".into(),
+                tag_ids: vec![],
+            })
+            .await?;
+
+        // Secrets cannot be renamed: `name` is ignored, which leaves nothing to update.
+        let params = serde_json::from_value(serde_json::json!({ "name": "NEW_KEY" }))?;
+        let err = secrets_api
+            .update_secret(created.id, params)
+            .await
+            .unwrap_err();
+        assert_eq!(
+            err.downcast_ref::<Error>().unwrap().status_code(),
+            StatusCode::BAD_REQUEST
+        );
+
+        let decrypted = secrets_api
+            .get_decrypted_secrets(&SecretsAccess::All)
+            .await?;
+        assert_eq!(
+            decrypted.get("MY_KEY").map(String::as_str),
+            Some("old-value")
+        );
 
         Ok(())
     }
