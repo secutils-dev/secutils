@@ -76,7 +76,7 @@ Authenticate with the Kratos session cookie or
     "extractor": null
   },
   "notifications": true,
-  "secrets": "none",
+  "secrets": { "type": "none" },
   "tagIds": []
 }
 ```
@@ -101,8 +101,8 @@ Field notes:
   returns `{ body: Uint8Array }` (or any of the auto-converted forms; see
   `secutils-deno-runtime`). When omitted, the raw body of the last
   response is stored.
-- `secrets` follows the same `none` / `all` / `{ "selected": [...] }`
-  union used by responders and page trackers (see `secutils-secrets`).
+- `secrets` takes the same `{ "type": "none" | "all" | "selected" }`
+  object used by responders and page trackers (see `secutils-secrets`).
 
 ## Configurator and extractor contracts
 
@@ -182,7 +182,7 @@ curl -sX POST "https://secutils.dev/api/web_scraping/api_trackers/$ID/_history" 
 - Storage is capped at 1 MB per revision; larger responses are
   truncated by the extractor (or by the default extractor when none is
   provided).
-- A tracker with `secrets: "none"` running a configurator that tries
+- A tracker with `secrets: { "type": "none" }` running a configurator that tries
   to read `context.params.secrets.X` will receive `undefined`, not
   throw. Always coalesce with `?? ''` to avoid producing malformed
   request payloads.

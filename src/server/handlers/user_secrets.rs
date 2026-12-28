@@ -63,13 +63,14 @@ pub async fn user_secrets_create(
     Ok(HttpResponse::Created().json(secret))
 }
 
-/// Updates an existing secret's value.
+/// Updates an existing secret's value and/or tags. Secrets cannot be renamed.
 #[utoipa::path(
     tags = ["secrets"],
     params(SecretIdPath),
     request_body = SecretUpdateParams,
     responses(
         (status = 200, description = "Secret was successfully updated.", body = UserSecret),
+        (status = BAD_REQUEST, description = "Invalid secret parameters."),
         (status = NOT_FOUND, description = "Secret not found."),
         (status = UNAUTHORIZED, description = "Missing or invalid authentication credentials.")
     )

@@ -3,7 +3,7 @@ name: secutils-user-scripts
 description: >-
   Create, list, update, duplicate, and delete reusable JavaScript user
   scripts on Secutils.dev. A user script is a snippet (max 50 KB)
-  classified by `type` (`responder`, `api_extractor`, `api_configurator`,
+  classified by `scriptType` (`responder`, `api_extractor`, `api_configurator`,
   `page_extractor`, `universal`) that the workspace UI can import into
   any compatible editor with a single click. Imports inline the script
   content at import time, so later edits to the source script do not
@@ -18,7 +18,7 @@ description: >-
 User scripts are reusable JavaScript snippets stored in the user's
 workspace and surfaced through the "Import" action on every script
 editor in the UI (responder scripts, API tracker configurator,
-API/page tracker extractor). Each script has a `type` that constrains
+API/page tracker extractor). Each script has a `scriptType` that constrains
 which editors will list it for import; the `universal` type is offered
 in every editor.
 
@@ -36,7 +36,7 @@ Full reference: <https://secutils.dev/api-docs/openapi.json>.
 | `GET`    | `/api/user/scripts`             | List all scripts.                          |
 | `GET`    | `/api/user/scripts/{script_id}` | Read a single script's content.            |
 | `POST`   | `/api/user/scripts`             | Create a script.                           |
-| `PUT`    | `/api/user/scripts/{script_id}` | Replace a script's name, type, or content. |
+| `PUT`    | `/api/user/scripts/{script_id}` | Replace a script's content and/or tags.    |
 | `DELETE` | `/api/user/scripts/{script_id}` | Delete a script.                           |
 
 Authenticate with the Kratos session cookie or
@@ -47,7 +47,7 @@ Authenticate with the Kratos session cookie or
 ```json
 {
   "name": "BasicAuthGate",
-  "type": "responder",
+  "scriptType": "responder",
   "content": "(() => { /* ... */ })();"
 }
 ```
@@ -56,7 +56,7 @@ Field notes:
 
 - `name` must start with a letter, may contain letters, digits,
   underscores, or hyphens, max 128 characters, unique per user.
-- `type` is one of:
+- `scriptType` is one of:
   - `responder` -> shown in responder script editors.
   - `api_extractor` -> shown in API tracker extractor editors.
   - `api_configurator` -> shown in API tracker configurator editors.
@@ -69,9 +69,10 @@ server-assigned `id`.
 
 ## Update vs duplicate
 
-`PUT` accepts any subset of `name`, `type`, `content`. Changing
-`type` is permitted but does not retroactively update any responder or
-tracker that previously imported the script: imports are snapshots.
+`PUT` requires `content` and accepts an optional `tagIds`; omitting
+`tagIds` keeps the current tags. The `name` and `scriptType` of an
+existing script cannot be changed. An update does not affect responders
+or trackers that previously imported the script: imports are snapshots.
 
 There is no dedicated duplicate endpoint; the UI's "Duplicate" action
 is a client-side `GET` of the source followed by a `POST` with a new
@@ -87,7 +88,7 @@ SCRIPT=$(curl -sX POST https://secutils.dev/api/user/scripts \
   -H "content-type: application/json" \
   -d '{
     "name": "decode-json-body",
-    "type": "universal",
+    "scriptType": "universal",
     "content": "const body = context.body && context.body.length > 0 ? JSON.parse(Deno.core.decode(new Uint8Array(context.body))) : {};"
   }')
 SCRIPT_ID=$(echo "$SCRIPT" | jq -r '.id')
