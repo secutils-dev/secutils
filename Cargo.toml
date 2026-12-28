@@ -51,7 +51,6 @@ hex = "0.4.3"
 html5ever = "0.40.1"
 http = "1.6.0"
 humantime = "2.4.0"
-itertools = "0.16.0"
 jsonwebtoken = {version = "12.0.0", default-features = false }
 lettre = { version = "0.11.27", default-features = false }
 openssl = "0.10.83"
@@ -98,6 +97,7 @@ tikv-jemallocator = "0.8.0"
 ctor = "1.0.15"
 httpmock = "0.9.1"
 insta = "1.49.0"
+itertools = "0.16.0"
 toml = "1.2.3"
 
 [features]
