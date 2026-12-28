@@ -36,7 +36,7 @@ Full reference: <https://secutils.dev/api-docs/openapi.json>.
 |----------|---------------------------------|--------------------------------------------------------------------------------------------------------|
 | `GET`    | `/api/user/secrets`             | List metadata for all secrets (id, name, createdAt, updatedAt).                                        |
 | `POST`   | `/api/user/secrets`             | Create a new secret.                                                                                   |
-| `PUT`    | `/api/user/secrets/{secret_id}` | Replace a secret's value (the only way to "rotate" it).                                                |
+| `PUT`    | `/api/user/secrets/{secret_id}` | Replace a secret's value (the only way to "rotate" it) and/or its tags.                                |
 | `DELETE` | `/api/user/secrets/{secret_id}` | Delete a secret. Removes it from every responder/tracker that listed it in its `selected` access list. |
 
 Authenticate with the Kratos session cookie or
@@ -65,15 +65,21 @@ echoed back.
 ## Update-secret payload
 
 ```json
-{ "name": "THIRD_PARTY_API_KEY", "value": "sk-prod-new-..." }
+{ "value": "sk-prod-new-..." }
 ```
 
-Both fields are optional. Sending only `name` renames in place; sending
-only `value` rotates the secret; sending both renames and rotates.
+Send `value`, `tagIds`, or both; an update with neither returns `400`. Omitting
+`value` keeps the stored value, omitting `tagIds` keeps the current
+tags, and `"tagIds": []` removes all tags.
+
+Secrets cannot be renamed, because scripts, templates, and access lists
+refer to them by name. To change a name, create a new secret, switch
+every consumer to it, then delete the old one.
 
 When a value rotates, Secutils automatically re-syncs the decrypted
 value to every page tracker that lists this secret under its
-`secrets: "all"` or `secrets: { "selected": [...] }` access list.
+`secrets: { "type": "all" }` or
+`secrets: { "type": "selected", "secrets": [...] }` access list.
 Responders resolve secrets at request time, so they always see the
 latest value without any sync.
 
@@ -83,14 +89,14 @@ The `secrets` field on a responder, page tracker, or API tracker
 controls which secrets are decrypted into its sandbox:
 
 ```json
-"secrets": "none"                       // default - no secrets exposed
-"secrets": "all"                        // every user secret is exposed
-"secrets": { "selected": ["<id1>", "<id2>"] }   // explicit allow-list
+"secrets": { "type": "none" }           // default - no secrets exposed
+"secrets": { "type": "all" }            // every user secret is exposed
+"secrets": { "type": "selected", "secrets": ["KEY_1", "KEY_2"] }   // explicit allow-list
 ```
 
-For the `selected` mode the array contains the `id` field from
-`GET /api/user/secrets` (not the `name`). Deleting a secret removes its
-id from every `selected` list automatically.
+For the `selected` type the array contains the `name` field from
+`GET /api/user/secrets` (not the `id`). Deleting a secret removes its
+name from every `selected` list automatically.
 
 ## Accessing secrets at runtime
 
@@ -109,30 +115,29 @@ visible to the consumer).
 ## Example flow (curl)
 
 ```bash
-SECRET=$(curl -sX POST https://secutils.dev/api/user/secrets \
+curl -sX POST https://secutils.dev/api/user/secrets \
   -H "Authorization: Bearer $SECUTILS_API_KEY" \
   -H "content-type: application/json" \
-  -d '{"name":"THIRD_PARTY_API_KEY","value":"sk-prod-..."}')
-SECRET_ID=$(echo "$SECRET" | jq -r '.id')
+  -d '{"name":"THIRD_PARTY_API_KEY","value":"sk-prod-..."}'
 
 # Create a responder that's allowed to read this one secret
 curl -sX POST https://secutils.dev/api/webhooks/responders \
   -H "Authorization: Bearer $SECUTILS_API_KEY" \
   -H "content-type: application/json" \
-  -d "$(jq -n --arg sid "$SECRET_ID" '{
-    name: "third-party-mock",
-    location: {pathType:"=", path:"/"},
-    method: "GET",
-    enabled: true,
-    settings: {
-      requestsToTrack: 5,
-      statusCode: 200,
-      headers: [["x-token","Bearer ${secrets.THIRD_PARTY_API_KEY}"]],
-      body: "ok",
-      secrets: {selected: [$sid]}
+  -d '{
+    "name": "third-party-mock",
+    "location": {"pathType": "=", "path": "/"},
+    "method": "GET",
+    "enabled": true,
+    "settings": {
+      "requestsToTrack": 5,
+      "statusCode": 200,
+      "headers": [["x-token", "Bearer ${secrets.THIRD_PARTY_API_KEY}"]],
+      "body": "ok",
+      "secrets": {"type": "selected", "secrets": ["THIRD_PARTY_API_KEY"]}
     },
-    tagIds: []
-  }')"
+    "tagIds": []
+  }'
 ```
 
 ## Caveats

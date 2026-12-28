@@ -69,7 +69,7 @@ Authenticate with the Kratos session cookie or
     "ignoreHttpsErrors": false
   },
   "notifications": true,
-  "secrets": "none",
+  "secrets": { "type": "none" },
   "tagIds": []
 }
 ```
@@ -88,8 +88,8 @@ Field notes:
   (or kept as bytes if the script returns `Uint8Array`) and capped at
   1 MB.
 - `target.userAgent` overrides the default Chromium UA when set.
-- `secrets` follows the same `none` / `all` / `{ "selected": [...] }`
-  union used elsewhere (see `secutils-secrets`). Secrets are exposed via
+- `secrets` takes the same `{ "type": "none" | "all" | "selected" }`
+  object used elsewhere (see `secutils-secrets`). Secrets are exposed via
   the second argument: `execute(page, context)` with
   `context.params.secrets.MY_KEY`.
 

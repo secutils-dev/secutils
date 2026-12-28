@@ -78,7 +78,7 @@ following shape (camelCase JSON):
     "body": "Hello",
     "headers": [["content-type", "text/plain"]],
     "script": null,
-    "secrets": "none"
+    "secrets": { "type": "none" }
   },
   "tagIds": []
 }
@@ -99,9 +99,9 @@ Field notes:
 - `settings.script` is the JS body (without an outer IIFE wrapper, the
   runtime adds one). See the `secutils-deno-runtime` skill for the
   sandbox API surface and the `context` shape available to the script.
-- `settings.secrets` is `"none"`, `"all"`, or `{ "selected": [<secret_id>] }`
-  and controls what `context.secrets.*` exposes (see the
-  `secutils-secrets` skill).
+- `settings.secrets` is `{ "type": "none" }`, `{ "type": "all" }`, or
+  `{ "type": "selected", "secrets": ["<secret_name>"] }` and controls what
+  `context.secrets.*` exposes (see the `secutils-secrets` skill).
 
 The full response is the created `Responder` including its server-assigned
 `id`, `createdAt`, `updatedAt`, and the absolute live URL the responder
@@ -124,7 +124,7 @@ RESPONDER=$(curl -sX POST https://secutils.dev/api/webhooks/responders \
       "statusCode": 200,
       "headers": [["content-type", "application/json"]],
       "body": "{\"status\":\"shipped\"}",
-      "secrets": "none"
+      "secrets": { "type": "none" }
     },
     "tagIds": []
   }')

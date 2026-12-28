@@ -96,7 +96,7 @@ curl -sX POST https://secutils.dev/api/webhooks/responders \
     location: {pathType: "=", path: "/"},
     method: "GET",
     enabled: true,
-    settings: {requestsToTrack: 5, statusCode: 200, body: "ok", secrets: "none"},
+    settings: {requestsToTrack: 5, statusCode: 200, body: "ok", secrets: {type: "none"}},
     tagIds: [$tid]
   }')"
 ```
