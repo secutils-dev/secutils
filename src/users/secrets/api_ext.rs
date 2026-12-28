@@ -168,7 +168,7 @@ impl<'a, 'u, DR: DnsResolver, ET: EmailTransport> SecretsApiExt<'a, 'u, DR, ET> 
             let encryption = self.get_encryption()?;
             Some(encryption.encrypt(value.as_bytes())?)
         } else {
-            existing_secret.encrypted_value.clone()
+            None
         };
 
         let secret = UserSecret {
@@ -710,6 +710,60 @@ mod tests {
             .get_decrypted_secrets(&SecretsAccess::All)
             .await?;
         assert_eq!(decrypted.get("MY_KEY").unwrap(), "new-value");
+
+        Ok(())
+    }
+
+    #[sqlx::test(migrator = "crate::MIGRATOR")]
+    async fn update_secret_without_value_preserves_value(pool: PgPool) -> anyhow::Result<()> {
+        let mut config = mock_config()?;
+        config.security.secrets_encryption_key = Some(TEST_ENCRYPTION_KEY.to_string());
+        let api = mock_api_with_config(pool, config).await?;
+        let mock_user = mock_user()?;
+        api.db.upsert_user(&mock_user).await?;
+        let tag = api
+            .db
+            .insert_user_tag(mock_user.id, "tag", "default")
+            .await?;
+
+        let secrets_api = api.secrets(&mock_user);
+        let created = secrets_api
+            .create_secret(SecretCreateParams {
+                name: "MY_KEY".into(),
+                value: "old-value".into(),
+                tag_ids: vec![],
+            })
+            .await?;
+
+        for expected_tags in [vec![tag.id], vec![]] {
+            let updated = secrets_api
+                .update_secret(
+                    created.id,
+                    SecretUpdateParams {
+                        value: None,
+                        tag_ids: Some(expected_tags.clone()),
+                    },
+                )
+                .await?;
+            let stored = secrets_api.list_secrets().await?;
+            assert_eq!(stored.len(), 1);
+            assert_eq!(
+                stored[0].tags.iter().map(|t| t.id).collect::<Vec<_>>(),
+                expected_tags
+            );
+            assert_eq!(
+                updated.tags.iter().map(|t| t.id).collect::<Vec<_>>(),
+                expected_tags
+            );
+
+            let decrypted = secrets_api
+                .get_decrypted_secrets(&SecretsAccess::All)
+                .await?;
+            assert_eq!(
+                decrypted.get("MY_KEY").map(String::as_str),
+                Some("old-value")
+            );
+        }
 
         Ok(())
     }

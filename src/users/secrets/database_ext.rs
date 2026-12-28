@@ -215,6 +215,7 @@ VALUES ($1, $2, $3, $4, $5, $6)
     }
 
     /// Updates the encrypted value of an existing secret (and optionally associated tags).
+    /// When `secret.encrypted_value` is `None`, the stored value is left unchanged.
     /// When `tag_ids` is `Some`, tags are replaced; when `None`, tags are left unchanged.
     pub async fn update_user_secret(
         &self,
@@ -222,14 +223,13 @@ VALUES ($1, $2, $3, $4, $5, $6)
         secret: &UserSecret,
         tag_ids: Option<Vec<Uuid>>,
     ) -> anyhow::Result<Option<Vec<EntityTag>>> {
-        let encrypted_value = secret.encrypted_value.as_deref().unwrap_or_default();
         let mut tx = self.pool.begin().await?;
         let result = query!(
             r#"
-UPDATE user_data_secrets SET value = $1, updated_at = $2
+UPDATE user_data_secrets SET value = COALESCE($1, value), updated_at = $2
 WHERE user_id = $3 AND id = $4
             "#,
-            encrypted_value,
+            secret.encrypted_value.as_deref(),
             secret.updated_at,
             *user_id,
             secret.id
