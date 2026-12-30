@@ -51,8 +51,20 @@ async function paginate() {
         document.head.append(script);
     });
     // Pagination needs the final size of each image. Load every image first, and fail when one
-    // cannot load.
+    // cannot load. Map tiles are optional: retain vector map geometry if a tile fails, but wait
+    // for available tiles before layout.
+    const tiles = new Set(document.querySelectorAll<HTMLImageElement>('img.su-map-tile'));
+    await Promise.all(
+        [...tiles].map((tile) =>
+            tile.complete
+                ? undefined
+                : new Promise<void>((resolve) => {
+                      tile.onload = tile.onerror = () => resolve();
+                  }),
+        ),
+    );
     for (const image of document.images) {
+        if (tiles.has(image)) continue;
         image.loading = 'eager';
         if (!image.complete)
             await new Promise<void>((resolve, reject) => {
@@ -61,24 +73,6 @@ async function paginate() {
             });
         if (!image.naturalWidth) throw new Error(`An image could not load: ${image.alt || 'document image'}`);
     }
-    // SVG basemap images do not appear in document.images. Tiles are optional: retain
-    // vector map geometry if a tile fails, but wait for available tiles before layout.
-    await Promise.all(
-        [...document.querySelectorAll('svg image')].map(
-            (element) =>
-                new Promise<void>((resolve) => {
-                    const url = element.getAttribute('href') ?? element.getAttribute('xlink:href');
-                    if (!url) {
-                        resolve();
-                        return;
-                    }
-                    const image = new Image();
-                    image.onload = () => resolve();
-                    image.onerror = () => resolve();
-                    image.src = url;
-                }),
-        ),
-    );
     await document.fonts.ready;
     const result = await new win.Paged.Previewer().preview();
     if (!result.total || !document.querySelector('.pagedjs_page')) throw new Error('Pagination produced no pages.');

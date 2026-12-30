@@ -323,6 +323,7 @@ body.su-rail-wide .cm-widen .i-narrow { display: block; }
 .su-diagram .su-diagram-view:active { cursor: grabbing; }
 .su-diagram .su-diagram-view:focus-visible { outline: 2px solid #2674bf; outline-offset: -3px; }
 .su-diagram .su-stl-snapshot { display: none; }
+.su-diagram img.su-map-tile { display: block; width: 100%; height: 100%; max-width: none; margin: 0; border-radius: 0; }
 @media print { .su-diagram canvas.su-diagram-view { display: none; } .su-diagram .su-stl-snapshot { display: block; width: 100%; } }
 .su-diagram:fullscreen { display: flex; flex-direction: column; border: none; border-radius: 0; }
 .su-diagram:fullscreen .su-diagram-view { flex: 1; min-height: 0; height: calc(100dvh - 34px); aspect-ratio: auto; }

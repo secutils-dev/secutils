@@ -46,6 +46,10 @@ the site root URL, the domain, the referrer origin, the event name, and the trac
 Document names, content, URL queries, fragments, and link secrets never enter an event.
 Link-click, file-download, form, and hash-route tracking are off. The tracker has no `window.plausible` binding.
 
+The page sends no referrer (`<meta name="referrer" content="no-referrer">`), with one exception:
+OpenStreetMap map tiles send the site origin (`referrerpolicy="strict-origin"`), because the
+OpenStreetMap tile policy blocks requests without a referrer.
+
 ## Use MARS
 
 ### Documents and folders

@@ -6,7 +6,8 @@
 // preview. This module only draws that payload and wires the controls.
 // - The payload is document content. Every node is built with DOM calls and `textContent`.
 //   Feature colors must match a hex pattern, and the only markup strings are fixed icons.
-// - A map requests its basemap tiles from tile.openstreetmap.org. A model makes no request.
+// - A map requests its basemap tiles from tile.openstreetmap.org with the site origin as the
+//   Referer, which the OpenStreetMap tile policy requires. A model makes no request.
 // - A small model and every map draw to SVG, so the serialized figure prints without script.
 //   A large model (a payload with `positions`) draws to a WebGL canvas and keeps a PNG snapshot
 //   for print.
@@ -331,15 +332,22 @@ export function initDiagrams(root) {
                         y <= Math.min(count - 1, startY + Math.ceil(400 / tileSize));
                         y++
                     ) {
-                        svg.appendChild(
-                            makeSvg('image', {
-                                x: origin[0] + x * tileSize,
-                                y: origin[1] + y * tileSize,
-                                width: tileSize + 0.5,
-                                height: tileSize + 0.5,
-                                href: `https://tile.openstreetmap.org/${level}/${((x % count) + count) % count}/${y}.png`,
-                            }),
-                        );
+                        // OpenStreetMap blocks tile requests without a Referer, and the page sends
+                        // none. SVG `<image>` ignores `referrerpolicy`, so each tile is an HTML
+                        // `<img>` that sends the site origin only.
+                        const tile = makeSvg('foreignObject', {
+                            x: origin[0] + x * tileSize,
+                            y: origin[1] + y * tileSize,
+                            width: tileSize + 0.5,
+                            height: tileSize + 0.5,
+                        });
+                        const image = document.createElement('img');
+                        image.className = 'su-map-tile';
+                        image.alt = '';
+                        image.referrerPolicy = 'strict-origin';
+                        image.src = `https://tile.openstreetmap.org/${level}/${((x % count) + count) % count}/${y}.png`;
+                        tile.appendChild(image);
+                        svg.appendChild(tile);
                     }
                 }
                 const line = (coords) =>

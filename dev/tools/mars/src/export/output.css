@@ -123,6 +123,7 @@ mark.su-find-hit.current { background: #fed047; color: #161b22; }
 .su-diagram { position: relative; margin: 0 0 16px; border: 1px solid var(--border); border-radius: 8px; overflow: hidden; background: #fff; color: #343741; }
 .su-diagram .su-diagram-view { display: block; width: 100%; height: auto; aspect-ratio: 2; background: #eef3f8; touch-action: none; cursor: grab; }
 .su-diagram .su-stl-snapshot { display: none; }
+.su-diagram img.su-map-tile { display: block; width: 100%; height: 100%; max-width: none; margin: 0; border-radius: 0; }
 .su-diagram:fullscreen { display: flex; flex-direction: column; border: none; border-radius: 0; }
 .su-diagram:fullscreen .su-diagram-view { flex: 1; min-height: 0; height: calc(100dvh - 34px); aspect-ratio: auto; }
 .su-diagram figcaption { padding: 8px 12px; font: 12px/1.5 system-ui; }
