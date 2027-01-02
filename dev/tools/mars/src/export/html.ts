@@ -30,6 +30,21 @@ export function hasToc(content: string) {
  *   frame. A downloaded file keeps it and sends no message without a parent.
  */
 export function htmlDocument(value: ExportSnapshot, content: string, settings: ExportSettings, operation: string) {
+    return buildDocument(value, content, settings, operation, scriptTag(readerRuntime));
+}
+
+/** Builds the export markup for a host that initializes the reader runtime separately. */
+export function readerDocument(value: ExportSnapshot, content: string, settings: ExportSettings) {
+    return buildDocument(value, content, settings, '', '');
+}
+
+function buildDocument(
+    value: ExportSnapshot,
+    content: string,
+    settings: ExportSettings,
+    operation: string,
+    runtime: string,
+) {
     const { html, pdf } = settings;
     const width = html.readingWidth === 'full' ? 'none' : `${html.readingWidth}px`;
     return `<!DOCTYPE html><html lang="en" data-theme="light" style="--su-reading-width:${width}"><head>${head(value.name, content)}</head><body>
@@ -43,5 +58,5 @@ ${html.find ? '<search id="su-find" hidden><input type="search" placeholder="Fin
 <button id="btt" type="button" aria-label="Back to top" hidden>↑</button>
 ${html.toc && hasToc(content) ? '<nav id="toc" aria-label="Table of contents"></nav>' : ''}<main><article>${content}</article></main>${watermark}
 <div id="reader-toast" class="reader-toast" role="status" hidden></div>
-${jsonTag('mars-reader-config', { operation, readingWidth: html.readingWidth, pdf })}${scriptTag(readerRuntime)}${html.source ? embedSource(value.body) : ''}</body></html>`;
+${jsonTag('mars-reader-config', { operation, readingWidth: html.readingWidth, pdf })}${runtime}${html.source ? embedSource(value.body) : ''}</body></html>`;
 }

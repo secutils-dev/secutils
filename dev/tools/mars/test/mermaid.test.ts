@@ -5,8 +5,11 @@ import { readFileSync } from 'node:fs';
 import { test } from 'node:test';
 import { runInNewContext } from 'node:vm';
 
-const viewer = readFileSync(new URL('../src/doc/viewer.js', import.meta.url), 'utf8');
-const source = viewer.slice(viewer.indexOf('function autoQuoteMermaidLabels('), viewer.indexOf('const _mermaidCache'));
+const renderer = readFileSync(new URL('../src/doc/render.js', import.meta.url), 'utf8');
+const source = renderer.slice(
+    renderer.indexOf('function autoQuoteMermaidLabels('),
+    renderer.indexOf('const _mermaidCache'),
+);
 const { escapeMermaidGanttTimes, sanitizeMermaid } = runInNewContext(
     `${source}\n({ escapeMermaidGanttTimes, sanitizeMermaid })`,
 );

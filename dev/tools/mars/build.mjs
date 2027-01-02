@@ -20,11 +20,15 @@ const runtimePlugin = {
     name: 'standalone-runtimes',
     setup(builder) {
         // `import source from 'mars-runtime:<name>'` gives the compiled runtime as a string.
-        builder.onResolve({ filter: /^mars-runtime:(reader|print|editor)$/ }, ({ path }) => ({
+        builder.onResolve({ filter: /^mars-runtime:(reader|print|editor|three-mf)$/ }, ({ path }) => ({
             path: path.split(':')[1],
             namespace: 'runtime',
         }));
         builder.onLoad({ filter: /.*/, namespace: 'runtime' }, async ({ path }) => {
+            if (path === 'three-mf') {
+                const { ensureBundleBuilt } = await import('../shared/bundles.ts');
+                return { contents: `export default ${JSON.stringify(ensureBundleBuilt('three-mf'))}`, loader: 'js' };
+            }
             if (!runtimes.has(path))
                 runtimes.set(
                     path,
@@ -69,6 +73,21 @@ const runtimePlugin = {
         });
     },
 };
+
+if (process.argv.includes('--reader')) {
+    await build({
+        entryPoints: ['src/export/browser.ts'],
+        bundle: true,
+        minify: true,
+        format: 'esm',
+        target: 'es2023',
+        outfile: 'dist/mars-reader.js',
+        loader: { '.css': 'text' },
+        plugins: [runtimePlugin],
+        legalComments: 'inline',
+    });
+    process.exit(0);
+}
 
 // The app bundle. CSS files load as text, and `boot.ts` injects them.
 await build({

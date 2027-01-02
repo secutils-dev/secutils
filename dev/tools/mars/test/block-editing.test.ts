@@ -9,9 +9,10 @@ import { markdownDetails } from '../src/doc/markdown-details.ts';
 marked.use({ extensions: [markdownDetails] });
 
 const viewer = readFileSync(new URL('../src/doc/viewer.js', import.meta.url), 'utf8');
+const renderer = readFileSync(new URL('../src/doc/render.js', import.meta.url), 'utf8');
 const section = (text: string, start: string, end: string) =>
     text.slice(text.indexOf(start), text.indexOf(end, text.indexOf(start)));
-const mapping = section(viewer, 'const LIST_ITEM_RE', '// Keep the review open');
+const mapping = section(renderer, 'const LIST_ITEM_RE', '// Keep the review open');
 const render = runInNewContext(`${mapping}\nrenderSourceBlocks`, {
     marked,
     installTableRanges,
